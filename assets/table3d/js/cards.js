@@ -72,9 +72,17 @@ export async function buildCards(scene, ctx) {
   const backMat = new THREE.MeshPhongMaterial({ map: backTex, specular: "#3a3a3a", shininess: 40 });
 
   // Kartenplaetze auf der Matte
-  const gap = n <= 3 ? 0.74 : n === 4 ? 0.64 : 0.54;
-  const slots = SPEC.cards.map((_, i) => new THREE.Vector3((i - (n - 1) / 2) * gap, 0.006 + i * 0.0005, -0.2 + (i % 2) * 0.03));
-  const slotYaw = SPEC.cards.map((_, i) => (hash(i * 5.3) - 0.5) * 0.12);
+  const fin = new Set(SPEC.finCards || []);
+  const nb = n - fin.size;
+  const gap = nb <= 3 ? 0.74 : nb === 4 ? 0.64 : 0.54;
+  const rowZ = fin.size ? -0.38 : -0.2;
+  let bi = 0;
+  const slots = SPEC.cards.map((_, i) => {
+    if (fin.has(i)) return new THREE.Vector3(0.04, 0.014, 0.3);
+    const k = bi++;
+    return new THREE.Vector3((k - (nb - 1) / 2) * gap, 0.006 + i * 0.0005, rowZ + (k % 2) * 0.03);
+  });
+  const slotYaw = SPEC.cards.map((_, i) => (fin.has(i) ? Math.PI / 2 + 0.05 : (hash(i * 5.3) - 0.5) * 0.12));
   const FLAT = (yaw) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, yaw, "XYZ"));
 
   const cards = [];
@@ -160,9 +168,11 @@ export async function buildCards(scene, ctx) {
   function splitOff(t, i) {
     const v = [0, 0, 0, 0, 0];
     SPEC.shots.forEach((s, k) => {
-      if (t < s.at) return;
+      const st = s.cardAt ?? s.at; // bei verzoegertem Kamera-Schnitt beginnt die Karte frueher
+      if (t < st) return;
       const tgt = s.kind === "cardSplit" && s.card === i ? splitTarget(s, t) : [0, 0, 0, 0, 0];
-      const w = k === 0 ? 1 : easeInOut((t - s.at) / s.blend);
+      // Karte gleitet immer (auch wenn die Kamera hart schneidet)
+      const w = k === 0 ? 1 : easeInOut((t - st) / Math.max(0.6, s.blend));
       for (let j = 0; j < 5; j++) v[j] += (tgt[j] - v[j]) * w;
     });
     return v;

@@ -4,7 +4,8 @@ import * as THREE from "three";
 import { toon, toonMesh, canvasTex, rng } from "./toon.js";
 import { glowTex } from "./characters.js";
 
-export const TABLE = { x0: -1.8, x1: 1.8, z0: -1.02, z1: 0.62, top: 0 };
+// Tisch reicht weit nach vorn: in Zwei-Personen-Bildern fuellt die Tischplatte (mit Wuerfeln, Zaehler) das untere Drittel
+export const TABLE = { x0: -1.8, x1: 1.8, z0: -1.02, z1: 2.3, top: 0 };
 
 export function buildRoom(scene, SPEC) {
   const out = {};
@@ -228,11 +229,11 @@ export function buildRoom(scene, SPEC) {
 
   // Requisiten: W20, Lebenszaehler, Kartenstapel (Deck), Kerze
   const d20 = toonMesh(new THREE.IcosahedronGeometry(0.11, 0), "#c7354a", { ow: 0.008 });
-  d20.position.set(-1.35, 0.1, -0.15);
+  d20.position.set(-1.05, 0.1, 1.15);
   d20.rotation.set(0.4, 0.3, 0.2);
   scene.add(d20);
   const d6 = toonMesh(new THREE.BoxGeometry(0.11, 0.11, 0.11), "#e8e2d4", { outline: false });
-  d6.position.set(-1.15, 0.055, 0.12);
+  d6.position.set(-0.72, 0.055, 1.45);
   d6.rotation.y = 0.5;
   scene.add(d6);
   const counter = new THREE.Group();
@@ -243,7 +244,7 @@ export function buildRoom(scene, SPEC) {
   face.rotation.x = -Math.PI / 2;
   face.position.y = 0.031;
   counter.add(face);
-  counter.position.set(1.35, 0.03, 0.15);
+  counter.position.set(1.05, 0.03, 1.3);
   counter.rotation.y = -0.4;
   scene.add(counter);
 

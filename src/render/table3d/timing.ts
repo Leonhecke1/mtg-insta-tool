@@ -1,4 +1,4 @@
-import { Headline, StopInfo } from "../table/dialogue";
+import { FinisherInfo, Headline, StopInfo } from "../table/dialogue";
 
 /**
  * Zeitachse des 3D-Tisch-Reels. Alle Werte in Sekunden ab Zeilenbeginn; Bild (Browser),
@@ -27,6 +27,8 @@ export interface TimedLine3 {
   gesture?: string;
   headline?: Headline;
   stop?: StopInfo;
+  /** "+ WIN CON": Zeile zeigt die Siegkarte (zaehlt nicht zur Combo) */
+  finisher?: FinisherInfo;
 }
 
 /** Mindestdauer einer Zeile (Bewegungen brauchen Zeit, auch wenn der Satz kurz ist) */

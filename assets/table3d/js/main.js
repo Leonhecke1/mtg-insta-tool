@@ -123,6 +123,7 @@ async function init() {
     v.copy(chars.headWorld(who)).project(camera);
     overlay.headFrame(t);
     overlay.stopFrame(t);
+    overlay.finFrame(t);
     overlay.subFrame(t, ((v.x + 1) / 2) * 1080);
     return renderer.info.render.triangles;
   };

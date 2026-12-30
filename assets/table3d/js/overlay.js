@@ -5,6 +5,16 @@ export function makeOverlay(ctx) {
   const { SPEC, TL } = ctx;
   const L = SPEC.lines;
   const heads = [...document.querySelectorAll(".hd")].map((el) => ({ el, i: +el.dataset.h }));
+  const fins = [...document.querySelectorAll(".finx")].map((el) => ({ el, i: +el.dataset.line }));
+  function finFrame(t) {
+    for (const f of fins) {
+      const l = L[f.i], lt = t - l.start;
+      const o = lt < 0 ? 0 : easeOutBack(clamp01((lt - 0.45) / 0.4)) * easeInOut(clamp01((l.dur - lt) / 0.3));
+      f.el.style.opacity = clamp01(o).toFixed(3);
+      f.el.style.visibility = o > 0 ? "visible" : "hidden";
+      f.el.firstElementChild.style.transform = `translateX(-50%) scale(${(0.6 + 0.4 * o).toFixed(3)})`;
+    }
+  }
   const stops = [...document.querySelectorAll(".stopx")].map((el) => ({ el, i: +el.dataset.line, rows: [...el.querySelectorAll(".srow")] }));
   const subEl = document.getElementById("sub"), subTxt = subEl.querySelector(".txt"), tail = subEl.querySelector(".tail");
   // Loop-Zaehler: laufende Nummer je Loop-Zeile
@@ -89,5 +99,5 @@ export function makeOverlay(ctx) {
     tail.style.left = x.toFixed(1) + "px";
   }
 
-  return { headFrame, stopFrame, subFrame };
+  return { headFrame, stopFrame, subFrame, finFrame };
 }

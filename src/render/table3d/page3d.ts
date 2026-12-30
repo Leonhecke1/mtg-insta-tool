@@ -137,7 +137,10 @@ export function table3dPageHtml(o: Page3dInput): string {
       head: l.headline ? l.headline.kind : null,
       ask: /\?\s*$/.test(l.say),
       stop: l.stop ? { kind: l.stop.kind, crosshair: l.stop.crosshair, rows: l.stop.rows.length } : null,
+      fin: !!l.finisher,
     })),
+    // Siegkarten (+ WIN CON): liegen nicht in der Combo-Reihe, sondern quer davor
+    finCards: [...new Set(lines.flatMap((l) => (l.finisher ? [l.finisher.card] : [])))],
     caps: lines.map(captionChunks),
     mouth: mouthAbs,
     plays,
@@ -171,6 +174,11 @@ export function table3dPageHtml(o: Page3dInput): string {
   .burst { position: absolute; left: 50%; top: 120px; width: 1300px; height: 1300px; margin: -650px 0 0 -650px; border-radius: 50%; opacity: 0; z-index: -1;
            background: repeating-conic-gradient(from 0deg, ${hi}99 0deg 7deg, transparent 7deg 20deg);
            -webkit-mask: radial-gradient(circle, transparent 12%, #000 26%, transparent 62%); mask: radial-gradient(circle, transparent 12%, #000 26%, transparent 62%); }
+  .finx { position: absolute; left: 0; right: 0; top: 0; height: 300px; opacity: 0; visibility: hidden; }
+  .finx .fchip { position: absolute; left: 50%; top: 26px; transform: translateX(-50%); white-space: nowrap; font-size: 40px; font-weight: 900; letter-spacing: 3px; padding: 8px 28px;
+                 border-radius: 14px; background: #FFD84A; color: #1a1222; border: 5px solid #1a1222; box-shadow: 0 8px 0 rgba(0,0,0,.3); }
+  .finx .fnote { position: absolute; left: 50%; top: 112px; transform: translateX(-50%); white-space: nowrap; font-size: 28px; font-weight: 800; letter-spacing: 1px; padding: 6px 20px;
+                 border-radius: 999px; background: rgba(16,10,26,.82); color: #FFE9A8; }
   .stopx { position: absolute; left: 54px; right: 54px; top: 0; height: 1920px; opacity: 0; }
   .stopx .schip { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); white-space: nowrap; font-size: 40px; font-weight: 900; letter-spacing: 3px; padding: 10px 28px;
                   border-radius: 14px; background: #E2463A; color: #fff; border: 5px solid #1a1222; box-shadow: 0 8px 0 rgba(0,0,0,.3); }
@@ -195,6 +203,7 @@ export function table3dPageHtml(o: Page3dInput): string {
 </style></head><body>
   <div id="vig"></div>
   <div id="heads">${heads.map((h, i) => (h ? headlineHtml(h, i) : "")).join("")}</div>
+  <div id="fins">${lines.map((l, i) => (l.finisher ? `<section class="finx" data-line="${i}"><div class="fchip">+ WIN CON</div><div class="fnote">extra card · not part of the combo</div></section>` : "")).join("")}</div>
   <div id="stops">${lines.map((l, i) => (l.stop && l.pop != null ? stopHtml(i, l.stop) : "")).join("")}</div>
   <div id="sub"><svg class="tail" viewBox="0 0 60 44"><path d="M6,44 L30,4 L54,44" fill="#FFFDF6" stroke="${OUTLINE}" stroke-width="6" stroke-linejoin="round"/></svg><div class="txt"></div></div>
 

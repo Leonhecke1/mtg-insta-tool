@@ -13,6 +13,7 @@ import { audioArgs } from "./reelStyle";
 import { reelCoverPath } from "./reel";
 import { spawnFfmpeg, writeFrame } from "./procs";
 import { comboDialogue, deckDialogue, TableScript } from "./table/dialogue";
+import { ComboWin, loadComboWin } from "../combos/finisher";
 import { mouthCuesFor, synthesizeDialogue, Voice } from "./table/voices";
 import { planShots } from "./table3d/camera";
 import { RENDER_H, RENDER_W, table3dPageHtml } from "./table3d/page3d";
@@ -268,7 +269,14 @@ async function buildTable3d(s: TableScript, dir: string, video: string, onProgre
 
 export async function buildTable3dComboReel(c: Combo, onProgress: (step: string, p?: number) => void = () => undefined): Promise<{ video: string; cover: string | null }> {
   const dir = path.join(config.outDir, "combos", c.id.replace(/[^\w-]/g, "_"));
-  const r = await buildTable3d(comboDialogue(c), dir, path.join(dir, "reel-table3d.mp4"), onProgress);
+  // Siegkarte (finisher.ts): eigener "+ WIN CON"-Beat, nur wenn die Combo nicht selbst gewinnt und die Karte geladen werden kann
+  let win: ComboWin | undefined;
+  try {
+    win = await loadComboWin(c);
+  } catch (e) {
+    console.warn(`[table3d] Siegkarte fuer ${c.id} nicht ladbar: ${(e as Error).message}`);
+  }
+  const r = await buildTable3d(comboDialogue(c, win), dir, path.join(dir, "reel-table3d.mp4"), onProgress);
   console.log(`[table3d] combo ${c.id}: ${r.seconds.toFixed(1)} s Video, ${r.renderSec.toFixed(0)} s Rendern (${r.msPerFrame.toFixed(0)} ms/Bild), Mund: ${r.lipSync}`);
   return { video: r.video, cover: r.cover };
 }

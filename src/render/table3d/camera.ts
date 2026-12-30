@@ -27,9 +27,14 @@ export interface Shot {
   kind: ShotKind;
   who?: "A" | "B";
   card?: number;
+  /** urspruenglicher Zeitpunkt, wenn der Schnitt verzoegert wurde (Kartenbewegung beginnt hier) */
+  cardAt?: number;
   /** Laenge bis zur naechsten Einstellung (fuer die Drift) */
   dur: number;
 }
+
+/** harter Schnitt (Ueberblendzeit ~0: ab dem naechsten Bild gilt die neue Einstellung) */
+export const CUT = 0.001;
 
 export function planShots(lines: TimedLine3[], total: number): Shot[] {
   const shots: Shot[] = [];
@@ -61,8 +66,11 @@ export function planShots(lines: TimedLine3[], total: number): Shot[] {
         else push(l.start + POP3.FULL_AT, "cardFull", { card: l.pop }, 0.85);
         push(l.start + POP3.TEXT_AT, "cardText", { card: l.pop }, POP3.TEXT_DUR);
         // Text ~1.5-2 s lesbar (Marker fertig bei HL_AT+HL_DUR), dann zurueck zur Figur
-        const splitAt = l.start + POP3.SPLIT_AT;
-        if (l.start + l.dur - splitAt > 0.9) push(splitAt, "cardSplit", { card: l.pop, who: l.who }, 0.9);
+        // spaetestens 0,9 s vor Zeilenende zurueck zur Figur (am Zeilenende sinkt die Karte, eine Nahaufnahme
+        // zeigte dann leere Luft), aber erst wenn der Marker fertig ist
+        const hlDone = l.start + POP3.HL_AT + POP3.HL_DUR + 0.25;
+        const splitAt = Math.max(hlDone, Math.min(l.start + POP3.SPLIT_AT, l.start + l.dur - 0.9));
+        if (l.start + l.dur - splitAt > 0.55) push(splitAt, "cardSplit", { card: l.pop, who: l.who }, 0.9);
       }
     } else if (h === "result") push(l.start - 0.1, "result", {}, 1.0);
     else if (h === "cta") push(l.start, "cta", {}, 0.9);
@@ -78,6 +86,29 @@ export function planShots(lines: TimedLine3[], total: number): Shot[] {
     const cur = shots[shots.length - 1];
     lastSingle = cur.kind === "single" ? cur.who ?? null : cur.kind === "two" ? null : lastSingle;
   });
+  // Weiche Fahrt nur, wenn das Bild dabei gueltig bleibt: innerhalb derselben Karte (Ganz -> Text -> Split),
+  // Split -> Split (Kamera steht fast), zwischen Zwei-Personen-Bildern und Draufsicht.
+  // Sonst (Figur A <-> B, Karte <-> Figur, Zwei-Personen <-> Nah) ein harter Schnitt: eine Fahrt dazwischen
+  // zeigt zwangslaeufig halbe Gesichter (auch ein schneller Reissschwenk, getestet).
+  const wide = (s: Shot) => s.kind === "estab" || s.kind === "two" || s.kind === "result" || s.kind === "cta";
+  for (let k = 1; k < shots.length; k++) {
+    const a = shots[k - 1], b = shots[k];
+    const close = (s: Shot) => s.kind === "cardFull" || s.kind === "cardText" || s.kind === "cardStop";
+    const sameCardClose = a.card != null && a.card === b.card && close(a) && close(b);
+    const splitToSplit = a.kind === "cardSplit" && b.kind === "cardSplit" && a.who === b.who;
+    const top = (s: Shot) => s.kind === "top";
+    const smooth = sameCardClose || splitToSplit || ((wide(a) || top(a)) && (wide(b) || top(b)));
+    if (!smooth) {
+      b.blend = CUT;
+      // Schnitt auf eine Karten-Nahaufnahme erst, wenn die Karte (fast) da ist (sonst leere Luft / Koepfe):
+      // aus dem Tisch hochheben ~0.6 s, aus der Split-Position zurueckgleiten ~0.5 s
+      const wait = b.kind === "cardFull" || b.kind === "cardStop" ? 0.62 : b.kind === "cardText" && a.kind === "cardSplit" ? 0.5 : 0;
+      if (wait) {
+        b.cardAt = b.at; // Karte bewegt sich ab dem urspruenglichen Zeitpunkt
+        b.at = Math.min(b.at + wait, (shots[k + 1]?.at ?? b.at + 1) - 0.2);
+      }
+    }
+  }
   shots.forEach((s, i) => (s.dur = Math.max(0.5, (shots[i + 1]?.at ?? total) - s.at)));
   return shots;
 }

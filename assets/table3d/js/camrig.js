@@ -56,19 +56,24 @@ export function makeCamRig(ctx) {
     let pos, look, fov;
     switch (s.kind) {
       case "estab":
-        ({ pos, look, fov } = twoShot(lerp(3.35, 3.15, e), 40, 2.45, 0.55, 0.15, e));
+        ({ pos, look, fov } = twoShot(lerp(3.35, 3.15, e), 40, 3.1, 0.38, 0.15, e));
         break;
       case "two":
-        ({ pos, look, fov } = twoShot(lerp(3.15, 3.0, e), 38, 1.75, hasHead ? 0.66 : 0.6, 0.1, e));
+        ({ pos, look, fov } = twoShot(lerp(3.15, 3.0, e), 38, 2.75, hasHead ? 0.5 : 0.44, 0.1, e));
         break;
       case "single": {
         // eine Figur ganz: Kopf (mit Haaren) + Schultern + Gesten-Hand, Kopf bei ~40 % der Hoehe
         // (unter den Schlagzeilen), Gesten ueber der Sprechblase (ab 73 %); die andere Figur ist draussen
         const st = SEAT[s.who], sg = Math.sign(st.x);
         const yaw = st.yaw * 0.75;
-        const H = lerp(2.8, 2.65, e), fv = 30;
+        // Scheitel (mit Hut) unter der Schlagzeile (bis ~27 % der Hoehe), Gesten-Hand (y ~0.5) ueber der Blase (70 %)
+        const crown = s.who === "B" ? 1.98 : 1.52;
+        let H = lerp(2.8, 2.65, e);
+        if (hasHead) H = Math.max(H, (crown - 0.5) / (0.7 - 0.28));
+        const top = hasHead ? crown + 0.28 * H : Math.max(0.98 + 0.44 * H, crown + 0.06 * H);
+        const fv = 30;
         const d = H / (2 * tanH(fv));
-        look = V(st.x - sg * 0.14, 0.98 - 0.06 * H, st.z + 0.1);
+        look = V(st.x - sg * (hasHead ? 0.06 : 0.14), top - H / 2, st.z + 0.1);
         pos = look.clone().add(V(Math.sin(yaw) * d, 0.32, Math.cos(yaw) * d));
         fov = fv;
         break;
@@ -109,16 +114,18 @@ export function makeCamRig(ctx) {
         break;
       }
       case "top":
-        pos = V(lerp(-0.12, 0.12, e), 2.95, 1.05);
-        look = V(0, 0.05, -0.32);
-        fov = 46;
+        // senkrecht von oben (unter der Lampe): von den Figuren sieht man nur Scheitel/Hut und Haende, keine Gesichter
+        // (~79 Grad, nicht ganz senkrecht: sonst kippt das Bild; Drift nur in der Tiefe)
+        pos = V(0, 2.6, lerp(0.42, 0.36, e));
+        look = V(0, 0, -0.1);
+        fov = 50;
         break;
       case "result":
         // leichte Untersicht, Rueckfahrt
         ({ pos, look, fov } = twoShot(lerp(3.0, 3.3, e), 38, 1.05, 0.72, 0, e));
         break;
       case "cta":
-        ({ pos, look, fov } = twoShot(lerp(3.1, 2.95, e), 38, 1.6, 0.68, 0.08, e));
+        ({ pos, look, fov } = twoShot(lerp(3.1, 2.95, e), 38, 2.5, 0.52, 0.08, e));
         break;
       default:
         pos = V(0, 1.7, 2.8); look = V(0, 0.8, -0.9); fov = 44;
