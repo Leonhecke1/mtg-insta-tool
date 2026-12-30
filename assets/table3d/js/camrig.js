@@ -79,12 +79,17 @@ export function makeCamRig(ctx) {
         break;
       }
       case "cardFull": {
-        // Karte fuellt die Bildbreite (Rand knapp am Bildrand): dahinter keine halben Gesichter
+        // immer die GANZE Karte mit Rand (Bild + Text); ab TEXT_AT sanfte Fahrt auf ~1.15x Richtung Textfeld.
+        // Hinter der Karte dunkelt ein Vorhang ab (cards.js), damit die Figuren am Rand nicht ablenken.
         const h = ctx.holdPos(t, s.card);
-        const fv = 30, w = 0.63 * lerp(0.97, 0.94, e);
+        const L0 = SPEC.lines[TL.lineAt(Math.min(t, s.at + 0.3))];
+        const pw = L0 && L0.pop === s.card ? easeInOut((t - L0.start - SPEC.POP3.TEXT_AT) / SPEC.POP3.TEXT_DUR) : 0;
+        const fv = 30, w = (0.63 * 1.45) / lerp(1, 1.15, pw);
         const d = w / (2 * tanH(fv) * aspect);
-        look = h.clone().add(V(0, -0.1, 0));
-        pos = h.clone().add(V(lerp(0.01, -0.01, e), -0.1, d));
+        const hf = 2 * d * tanH(fv);
+        // Kartenmitte bei ~39 % der Hoehe: Karte ~8-70 % auch nach dem Heranfahren, Sprechblase unten frei
+        look = h.clone().add(V(0, -0.11 * hf, 0));
+        pos = look.clone().add(V(lerp(0.01, -0.01, e), 0, d));
         fov = fv;
         break;
       }
@@ -103,13 +108,11 @@ export function makeCamRig(ctx) {
         break;
       case "cardStop": {
         const h = ctx.holdPos(t, s.card);
-        // nur die Karte (fuellt die Breite -> keine halben Gesichter dahinter); Bild oben sichtbar,
-        // die Antwort-Zeilen (ab ~50 % der Hoehe) liegen ueber dem Kartentext
-        const fv = 30, w = 0.63 * lerp(0.97, 0.94, e);
-        const d = w / (2 * tanH(fv) * aspect);
-        const hf = 2 * d * tanH(fv);
-        look = h.clone().add(V(0, -0.05 * hf, 0));
-        pos = h.clone().add(V(0, -0.05 * hf, d));
+        // ganze Karte oben (ca. 11-49 % der Hoehe, unter "HOW TO STOP IT"), darunter die Antwort-Zeilen
+        const fv = 30, hf = 0.88 / lerp(0.37, 0.39, e);
+        const d = hf / (2 * tanH(fv));
+        look = h.clone().add(V(0, -0.2 * hf, 0));
+        pos = h.clone().add(V(0, 0, d)).add(V(0, -0.2 * hf, 0));
         fov = fv;
         break;
       }
@@ -144,13 +147,13 @@ export function makeCamRig(ctx) {
       p = { pos: p.pos.lerp(q.pos, w), look: p.look.lerp(q.look, w), fov: lerp(p.fov, q.fov, w) };
     }
     // Handkamera: sehr leichtes Schweben
-    p.pos.x += fbm(t * 0.4) * 0.012;
-    p.pos.y += fbm(t * 0.33 + 4) * 0.01;
+    p.pos.x += fbm(t * 0.25) * 0.009;
+    p.pos.y += fbm(t * 0.2 + 4) * 0.007;
     // Ergebnis: gedaempfter Stoss
     SPEC.lines.forEach((l) => {
       if (l.head !== "result") return;
       const d = t - l.start - 0.35;
-      if (d > 0 && d < 0.7) { const a = 0.03 * Math.exp(-d * 7); p.pos.x += Math.sin(d * 60) * a; p.pos.y += Math.cos(d * 47) * a * 0.6; }
+      if (d > 0 && d < 1.0) { const a = 0.014 * Math.exp(-d * 5); p.pos.x += Math.sin(d * 30) * a; p.pos.y += Math.cos(d * 24) * a * 0.6; }
     });
     return p;
   }

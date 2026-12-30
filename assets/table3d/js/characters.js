@@ -477,13 +477,13 @@ export function buildCharacters(scene, ctx) {
       lastClosed = "AXB".includes(c[2]);
     });
   });
-  const bump = (x, w = 0.13) => (x <= 0 ? 0 : (x / w) * Math.exp(1 - x / w));
+  const bump = (x, w = 0.2) => (x <= 0 ? 0 : (x / w) * Math.exp(1 - x / w));
   function nodAt(who, t) {
     let s = 0, yaw = 0;
     for (const [at, k] of emph[who]) {
       const x = t - at;
       if (x < 0) break;
-      if (x > 0.8) continue;
+      if (x > 1.2) continue;
       const b = bump(x) * k;
       s += b;
       yaw += b * (hash(at * 7.7) - 0.5);
@@ -538,7 +538,7 @@ export function buildCharacters(scene, ctx) {
       if (k !== last) { gazeSegs[who].push({ at: t, key: k }); last = k; }
     }
   }
-  const GAZE_BLEND = 0.4;
+  const GAZE_BLEND = 0.7;
   const lookSmooth = (who, t) => {
     const segs = gazeSegs[who];
     let j0 = 0;
@@ -558,11 +558,11 @@ export function buildCharacters(scene, ctx) {
     const yaw = THREE.MathUtils.clamp(yawT * 0.72, -0.75, 0.75), pitch = THREE.MathUtils.clamp(pitchT * 0.7, -0.4, 0.35);
     const [nod, nyaw] = nodAt(who, t);
     const sp = speakW(who, t);
-    const idle = fbm(t * 0.35 + (who === "A" ? 0 : 20));
+    const idle = fbm(t * 0.2 + (who === "A" ? 0 : 20));
     return {
-      yaw: yaw + nyaw * 0.08 + idle * 0.05,
-      pitch: pitch + nod * 0.075 + fbm(t * 0.27 + 5) * 0.03,
-      roll: fbm(t * 0.22 + (who === "A" ? 11 : 31)) * 0.06 + sp * 0.03 * Math.sin(t * 1.3) + (who === "A" ? 0.04 : -0.03),
+      yaw: yaw + nyaw * 0.05 + idle * 0.035,
+      pitch: pitch + nod * 0.05 + fbm(t * 0.17 + 5) * 0.02,
+      roll: fbm(t * 0.14 + (who === "A" ? 11 : 31)) * 0.045 + sp * 0.02 * Math.sin(t * 0.9) + (who === "A" ? 0.04 : -0.03),
       eye: [THREE.MathUtils.clamp((yawT - yaw) * 1.6, -1, 1), THREE.MathUtils.clamp((pitchT - pitch) * 1.8, -1, 1)],
     };
   }
@@ -572,7 +572,7 @@ export function buildCharacters(scene, ctx) {
     const c = chars[who];
     const inw = who === "A" ? 1 : -1;
     const ph = who === "A" ? 0 : 2.3;
-    const drift = (k) => fbm(t * 0.3 + ph + k) * 0.025;
+    const drift = (k) => fbm(t * 0.18 + ph + k) * 0.018;
     const restIn = new THREE.Vector3(inw * 0.24 + drift(1), 0.075, 0.42 + drift(2));
     const restOut = new THREE.Vector3(-inw * 0.33 + drift(3), 0.075, 0.36 + drift(4));
     const i = TL.lineAt(t), l = L[i], lt = t - l.start;
@@ -580,30 +580,31 @@ export function buildCharacters(scene, ctx) {
     // B teilt aus: aeussere Hand zum Stapel, Schnipsen je Karte
     if (who === "B" && SPEC.plays.length) {
       const a = SPEC.plays[0].at - SPEC.DEAL_FLIGHT - 0.35, z = SPEC.plays[SPEC.plays.length - 1].at + 0.1;
-      const k = easeInOut((t - a) / 0.35) * easeInOut((z + 0.4 - t) / 0.4);
+      const k = easeInOut((t - a) / 0.6) * easeInOut((z + 0.6 - t) / 0.6);
       if (k > 0) {
         const deck = toLocal(who, ctx.deckPos);
         let flick = 0;
-        for (const p of SPEC.plays) { const x = t - (p.at - SPEC.DEAL_FLIGHT); if (x > -0.15 && x < 0.3) flick = Math.max(flick, Math.sin(clamp01((x + 0.15) / 0.45) * Math.PI)); }
-        const tgt = deck.clone().add(new THREE.Vector3(-0.05 + flick * -0.12, 0.08 + flick * 0.1, -0.02 + flick * 0.05));
+        for (const p of SPEC.plays) { const x = t - (p.at - SPEC.DEAL_FLIGHT); if (x > -0.25 && x < 0.45) flick = Math.max(flick, Math.sin(clamp01((x + 0.25) / 0.7) * Math.PI)); }
+        const tgt = deck.clone().add(new THREE.Vector3(-0.05 + flick * -0.08, 0.08 + flick * 0.06, -0.02 + flick * 0.03));
         restOut.lerp(tgt, k);
       }
     }
     if (l.who === who && l.gesture) {
-      w = easeInOut(lt / 0.45) * easeInOut((l.dur - lt) / 0.45);
-      const g = l.gesture, wob = Math.sin(t * 4.7) * 0.02;
+      // Gesten ruhiger: laenger ein-/ausblenden, kleinere Ausschlaege, langsames Wippen
+      w = easeInOut(lt / 0.75) * easeInOut((l.dur - lt) / 0.65);
+      const g = l.gesture, wob = Math.sin(t * 2.4) * 0.01;
       const toward = (p, reach) => { const sh = c.arms.find((a) => a.side === inw).shoulder; const d = toLocal(who, p).sub(sh); d.setLength(Math.min(reach, d.length())); return sh.clone().add(d); };
-      if (g === "wait") gin = new THREE.Vector3(inw * 0.38, 0.82 + Math.sin(lt * 13) * 0.03 * clamp01(1.3 - lt), 0.22);
+      if (g === "wait") gin = new THREE.Vector3(inw * 0.38, 0.76 + Math.sin(lt * 6) * 0.015 * clamp01(1.5 - lt), 0.24);
       else if (g === "point") gin = l.pop != null ? toward(ctx.cardPos(l.pop, t), 0.5) : new THREE.Vector3(inw * 0.3, 0.62 + wob, 0.42);
       else if (g === "tap") {
         const gi = l.glow && l.glow.length ? l.glow[0] : null;
         const tg = gi != null ? toward(ctx.slotPos(gi), 0.56) : new THREE.Vector3(inw * 0.2, 0.1, 0.5);
-        tg.y += Math.abs(Math.sin(lt * 6.2)) * 0.05;
+        tg.y += Math.abs(Math.sin(lt * 3.4)) * 0.03;
         gin = tg;
       } else if (g === "think") gin = new THREE.Vector3(inw * 0.2, 0.6, 0.4);
-      else if (g === "cheer") { const b = Math.sin(lt * 9) * 0.035; gin = new THREE.Vector3(inw * 0.4, 1.12 + b, 0.12); gout = new THREE.Vector3(-inw * 0.4, 1.12 - b, 0.12); }
-      else if (g === "ask") { gin = new THREE.Vector3(inw * 0.44, 0.42 + wob, 0.36); gout = new THREE.Vector3(-inw * 0.44, 0.42 - wob, 0.36); }
-      else if (g === "present") gin = new THREE.Vector3(inw * 0.5, 0.4 + wob, 0.4);
+      else if (g === "cheer") { const b = Math.sin(lt * 4.5) * 0.02; gin = new THREE.Vector3(inw * 0.36, 0.98 + b, 0.16); gout = new THREE.Vector3(-inw * 0.36, 0.98 - b, 0.16); }
+      else if (g === "ask") { gin = new THREE.Vector3(inw * 0.38, 0.38 + wob, 0.38); gout = new THREE.Vector3(-inw * 0.38, 0.38 - wob, 0.38); }
+      else if (g === "present") gin = new THREE.Vector3(inw * 0.42, 0.36 + wob, 0.42);
     }
     // Zuhoerer bei "How to stop it" / Ergebnis: Haende zusammen, leicht vorgebeugt
     const tin = gin ? restIn.clone().lerp(gin, w) : restIn;
@@ -611,14 +612,14 @@ export function buildCharacters(scene, ctx) {
     return [tin, tout];
   }
   const handTrail = (who, t, k) => {
-    const v = trailVec((x) => { const p = handTargets(who, x)[k]; return [p.x, p.y, p.z]; }, t, 0.16, 5);
+    const v = trailVec((x) => { const p = handTargets(who, x)[k]; return [p.x, p.y, p.z]; }, t, 0.3, 7);
     return new THREE.Vector3(v[0], v[1], v[2]);
   };
   /** Handhaltung + Staerke (0..1, weich): "point" (Zeigefinger), "open" (gespreizt), "rest" */
   function handPose(who, t, inner) {
     const i = TL.lineAt(t), l = L[i], lt = t - l.start;
     if (l.who !== who || !l.gesture) return ["rest", 0];
-    const w = easeInOut((lt - 0.1) / 0.3) * easeInOut((l.dur - 0.2 - lt) / 0.3);
+    const w = easeInOut((lt - 0.15) / 0.5) * easeInOut((l.dur - 0.25 - lt) / 0.5);
     const g = l.gesture;
     if (inner) return [g === "point" || g === "tap" ? "point" : g === "think" ? "rest" : "open", w];
     return [g === "cheer" || g === "ask" ? "open" : "rest", w];
@@ -629,7 +630,7 @@ export function buildCharacters(scene, ctx) {
     const i = TL.lineAt(t), l = L[i], lt = t - l.start;
     const me = l.who === who;
     const e = { smile: LOOK[who].smile, brow: 0, frown: 0, happy: 0, surprise: 0 };
-    const win = easeInOut(lt / 0.3) * easeInOut((l.dur - lt) / 0.3);
+    const win = easeInOut(lt / 0.5) * easeInOut((l.dur - lt) / 0.5);
     if (me && l.ask) e.brow = 0.75 * win;
     if (me && l.gesture === "wait") { e.surprise = win * clamp01(1.6 - lt); e.brow = Math.max(e.brow, win); }
     if (me && l.gesture === "think") { e.frown = 0.6 * win; e.brow = 0.2 * win; e.smile = 0.1; }
@@ -646,12 +647,12 @@ export function buildCharacters(scene, ctx) {
       const sp = speakW(who, t);
       const i = TL.lineAt(t), l = L[i], lt = t - l.start;
       // Koerper: atmen, beim Sprechen vorbeugen, bei "cheer" huepfen
-      const breath = Math.sin(t * 2.0 + (who === "A" ? 0 : 1.7));
-      const cheer = l.gesture === "cheer" && l.who === who ? easeInOut(lt / 0.3) * Math.abs(Math.sin(lt * 8.5)) : 0;
-      const resultJolt = l.head === "result" ? Math.exp(-Math.max(0, lt - 0.35) * 5) * (lt > 0.35 ? 1 : 0) : 0;
-      c.hips.position.y = breath * 0.006 + cheer * 0.045 + resultJolt * 0.03;
-      c.hips.rotation.x = 0.05 * sp + fbm(t * 0.2 + (who === "A" ? 3 : 8)) * 0.025 + (l.pop != null && l.who !== who ? 0.04 : 0);
-      c.hips.rotation.z = fbm(t * 0.17 + (who === "A" ? 13 : 4)) * 0.03 + (who === "A" ? -1 : 1) * 0.02 * sp;
+      const breath = Math.sin(t * 1.5 + (who === "A" ? 0 : 1.7));
+      const cheer = l.gesture === "cheer" && l.who === who ? easeInOut(lt / 0.5) * Math.abs(Math.sin(lt * 4.8)) : 0;
+      const resultJolt = l.head === "result" ? Math.exp(-Math.max(0, lt - 0.35) * 3.5) * (lt > 0.35 ? 1 : 0) : 0;
+      c.hips.position.y = breath * 0.005 + cheer * 0.028 + resultJolt * 0.018;
+      c.hips.rotation.x = 0.05 * sp + fbm(t * 0.13 + (who === "A" ? 3 : 8)) * 0.018 + (l.pop != null && l.who !== who ? 0.04 : 0);
+      c.hips.rotation.z = fbm(t * 0.11 + (who === "A" ? 13 : 4)) * 0.02 + (who === "A" ? -1 : 1) * 0.02 * sp;
       c.hips.rotation.y = (who === "A" ? 1 : -1) * 0.06 * (1 - sp) * (l.who !== who ? 1 : 0);
       c.parts.torso.scale.set(1 + breath * 0.008, 1 + breath * 0.012, 1 + breath * 0.008);
       // Kopf

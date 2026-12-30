@@ -175,9 +175,9 @@ export function table3dPageHtml(o: Page3dInput): string {
            background: repeating-conic-gradient(from 0deg, ${hi}99 0deg 7deg, transparent 7deg 20deg);
            -webkit-mask: radial-gradient(circle, transparent 12%, #000 26%, transparent 62%); mask: radial-gradient(circle, transparent 12%, #000 26%, transparent 62%); }
   .finx { position: absolute; left: 0; right: 0; top: 0; height: 300px; opacity: 0; visibility: hidden; }
-  .finx .fchip { position: absolute; left: 50%; top: 26px; transform: translateX(-50%); white-space: nowrap; font-size: 40px; font-weight: 900; letter-spacing: 3px; padding: 8px 28px;
+  .finx .fchip { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); white-space: nowrap; font-size: 40px; font-weight: 900; letter-spacing: 3px; padding: 8px 28px;
                  border-radius: 14px; background: #FFD84A; color: #1a1222; border: 5px solid #1a1222; box-shadow: 0 8px 0 rgba(0,0,0,.3); }
-  .finx .fnote { position: absolute; left: 50%; top: 112px; transform: translateX(-50%); white-space: nowrap; font-size: 28px; font-weight: 800; letter-spacing: 1px; padding: 6px 20px;
+  .finx .fnote { position: absolute; left: 50%; top: 100px; transform: translateX(-50%); white-space: nowrap; font-size: 28px; font-weight: 800; letter-spacing: 1px; padding: 6px 20px;
                  border-radius: 999px; background: rgba(16,10,26,.82); color: #FFE9A8; }
   .stopx { position: absolute; left: 54px; right: 54px; top: 0; height: 1920px; opacity: 0; }
   .stopx .schip { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); white-space: nowrap; font-size: 40px; font-weight: 900; letter-spacing: 3px; padding: 10px 28px;
