@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { config } from "../config";
-import { Combo, ComboCard } from "../combos/spellbook";
+import { Combo, ComboCard, comboPieceCount as pieceCount, comboRequirementLines as requirementLines } from "../combos/spellbook";
 import { scryfall } from "../news/news";
 import { escapeHtml } from "./components";
 import { FONT_STACK, MANA_CIRCLE_COLORS } from "./theme";
@@ -35,21 +35,12 @@ const W = 1080;
 const H = 1920;
 const FONT = FONT_STACK.replace(/"/g, "'");
 
-// --- Voraussetzungen / Anzahl Teile ------------------------------------------
-// TODO(merge): Ein paralleler Branch fuegt in ../combos/spellbook.ts
-// `comboRequirementLines(combo): string[]` und `comboPieceCount(combo): number` hinzu.
-// Nach dem Merge diese beiden lokalen Fallbacks loeschen und stattdessen importieren:
-//   import { comboRequirementLines, comboPieceCount } from "../combos/spellbook";
-function comboRequirementLines(c: Combo): string[] {
-  return c.prerequisites
-    .map((p) => p.trim().replace(/\.$/, ""))
-    .filter((p) => p.length > 0)
-    .slice(0, 4);
-}
-function comboPieceCount(c: Combo): number {
-  return c.cards.length;
-}
-// --- Ende Fallback -----------------------------------------------------------
+// --- Voraussetzungen / Anzahl Teile (aus spellbook.ts) -----------------------
+const comboRequirementLines = (c: Combo): string[] => requirementLines(c, { max: 4 });
+/** benannte Karten + frei waehlbare Teile (Vorlagen), siehe spellbook.ts */
+const comboPieceCount = (c: Combo): number => pieceCount(c).total;
+/** Chip im Hook: "3-CARD COMBO" bzw. "2-CARD COMBO + SETUP", wenn noch etwas liegen muss */
+const comboChip = (c: Combo): string => `${comboPieceCount(c)}-CARD COMBO${requirementLines(c).length ? " + SETUP" : ""}`;
 
 // Zeitpunkte innerhalb der Kartenszene (Bild und Ton nutzen dieselben Werte)
 const ZOOM_AT = 1.0; // Kamera faehrt in den Textkasten
@@ -316,7 +307,7 @@ function sceneHtml(b: TBeat, idx: number, beats: TBeat[], c: Combo, accent: stri
       const dx = n === 2 ? [-235, 235] : [-310, 0, 310];
       const rot = n === 2 ? [-6, 6] : [-9, 0, 9];
       return `<section ${attrs}>
-        <div class="chip slam" data-d="-0.12">${comboPieceCount(c)}-CARD COMBO</div>
+        <div class="chip slam" data-d="-0.12">${comboChip(c)}</div>
         <div class="payoff fit slam" data-d="-0.1" data-max="150" data-min="70"><div>${big}</div></div>
         <div class="hfan">${c.cards
           .map((_, i) => `<div class="hc slam hard" data-d="${SLAM_AT[i] ?? 0.6}" style="--x:${dx[i] ?? 0}px;--r:${rot[i] ?? 0}deg;width:${w}px;margin-left:${-w / 2}px">${cardImg(i, "")}</div>`)
