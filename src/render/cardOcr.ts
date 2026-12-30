@@ -50,6 +50,8 @@ interface OcrPage {
   dark: boolean;
   words: OcrWord[];
   lines: OcrLine[];
+  /** Drehung vor der Erkennung (0/90/270); Woerter/Zeilen sind im gedrehten Bild angegeben */
+  rot?: number;
 }
 
 export interface AbilityLocation {
@@ -77,7 +79,9 @@ const ocrDir = () => path.join(config.dataDir, "ocr");
 // --- Druckversion ------------------------------------------------------------
 
 const BAD_EFFECTS = new Set(["showcase", "inverted", "etched", "shatteredglass", "fullart", "textless", "borderless", "waxingandwaningmoondfc"]);
-const FRAME_RANK: Record<string, number> = { "2015": 4, "2003": 3, "1997": 2, "1993": 1 };
+// 2015er Rahmen zuerst (heutiger Oracle-Wortlaut); "future" (Mystery Booster 2) ist neu gedruckt,
+// also auch heutiger Wortlaut; alte Rahmen haben oft alte Formulierungen ("remove from the game")
+const FRAME_RANK: Record<string, number> = { "2015": 4, future: 3.5, "2003": 3, "1997": 2, "1993": 1 };
 
 /** Druckversion mit normalem, hellem Textkasten? (hoeher = besser, <0 = ungeeignet) */
 function printScore(c: any): number {
@@ -94,6 +98,9 @@ function printScore(c: any): number {
   if (c.set === "sld" || c.set_type === "box") s -= 15; // Secret Lair: oft Sonderdesign
   if (c.promo) s -= 5;
   if (c.image_status === "highres_scan") s += 2;
+  // neuere Drucke: Wortlaut naeher an Oracle
+  const year = +(c.released_at ?? "0").slice(0, 4);
+  if (year >= 2021) s += 1;
   return s;
 }
 
@@ -101,16 +108,21 @@ const faceImage = (c: any, face: number): string | undefined =>
   face === 0 ? c.image_uris?.png ?? c.card_faces?.[0]?.image_uris?.png : c.card_faces?.[face]?.image_uris?.png;
 
 interface PrintChoice {
+  v?: number;
   id: string;
   faces: string[];
   typeLine: string;
+  /** Scryfall-Layout ("split" = Raum-/Split-Karte, Text quer gedruckt) */
+  layout?: string;
 }
+const PRINT_VERSION = 2;
 
-/** Beste Druckversion zur Scryfall-ID (gecacht). Gegebene Version bleibt, wenn sie taugt. */
+/** Beste Druckversion zur Scryfall-ID (gecacht). Gegebene Version bleibt, wenn sie taugt (2015er Rahmen). */
 async function choosePrint(id: string): Promise<PrintChoice | null> {
   const file = path.join(ocrDir(), `print-${id}.json`);
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
+    const c: PrintChoice = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (c.v === PRINT_VERSION) return c;
   } catch {
     /* noch nicht gewaehlt */
   }
@@ -123,7 +135,7 @@ async function choosePrint(id: string): Promise<PrintChoice | null> {
   if (!card?.id) return null;
   let best = card;
   const own = printScore(card);
-  if (own < 30) {
+  if (own < 40) {
     try {
       let url: string | null = `https://api.scryfall.com/cards/search?order=released&dir=desc&unique=prints&include_extras=true&q=${encodeURIComponent(`!"${card.name}" lang:en`)}`;
       let bestScore = own;
@@ -143,7 +155,7 @@ async function choosePrint(id: string): Promise<PrintChoice | null> {
     }
   }
   const faces = [faceImage(best, 0), faceImage(best, 1)].filter((x): x is string => !!x);
-  const out: PrintChoice = { id: best.id, faces, typeLine: best.type_line ?? best.card_faces?.map((f: any) => f.type_line).join(" // ") ?? "" };
+  const out: PrintChoice = { v: PRINT_VERSION, id: best.id, faces, typeLine: best.type_line ?? best.card_faces?.map((f: any) => f.type_line).join(" // ") ?? "", layout: best.layout };
   fs.mkdirSync(ocrDir(), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(out));
   return out;
@@ -157,14 +169,19 @@ interface Raster {
   data: Uint8Array | Buffer;
 }
 
+/** Bild laden; bei Netzfehler, 429 oder 5xx bis zu zwei weitere Versuche (0,6 s / 1,8 s Pause) */
 async function fetchBytes(url: string): Promise<{ buf: Buffer; type: string } | null> {
-  try {
-    const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "image/*" } });
-    if (!res.ok) return null;
-    return { buf: Buffer.from(await res.arrayBuffer()), type: res.headers.get("content-type") ?? (url.includes(".png") ? "image/png" : "image/jpeg") };
-  } catch {
-    return null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 600 * 3 ** (attempt - 1)));
+    try {
+      const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "image/*" } });
+      if (res.ok) return { buf: Buffer.from(await res.arrayBuffer()), type: res.headers.get("content-type") ?? (url.includes(".png") ? "image/png" : "image/jpeg") };
+      if (res.status !== 429 && res.status < 500) return null; // 404 & Co.: nochmal hilft nicht
+    } catch {
+      /* Netzfehler -> neuer Versuch */
+    }
   }
+  return null;
 }
 
 function decode(buf: Buffer): Raster | null {
@@ -186,6 +203,9 @@ interface Region {
 const REGION_BOX: Region = { x0: 0.045, x1: 0.955, y0: 0.53, y1: 0.955 };
 const REGION_FULL: Region = { x0: 0.04, x1: 0.96, y0: 0.1, y1: 0.955 };
 const REGION_SAGA: Region = { x0: 0.04, x1: 0.5, y0: 0.1, y1: 0.86 };
+/** gedrehte Raum-/Split-Karte (quer): je Tuer eine Haelfte (sonst liest OCR beide Spalten als eine Zeile) */
+const ROOM_A: Region = { x0: 0.03, x1: 0.5, y0: 0.04, y1: 0.96 };
+const ROOM_B: Region = { x0: 0.5, x1: 0.97, y0: 0.04, y1: 0.96 };
 const SCALE = 2.5;
 
 /** Ausschnitt -> Graustufen, Kontrast gestreckt, hochskaliert (bilinear), dunkel -> invertiert */
@@ -274,7 +294,32 @@ async function recognize(png: Buffer, psm: string): Promise<any> {
   return job;
 }
 
-async function ocrPage(img: Raster, key: string, region: Region): Promise<OcrPage | null> {
+/** Bild um 90 (im Uhrzeigersinn) bzw. 270 Grad drehen (Raum-/Split-Karten: Text steht quer) */
+function rotate(img: Raster, rot: number): Raster {
+  if (!rot) return img;
+  const { width: W, height: H, data: d } = img;
+  const out = Buffer.alloc(W * H * 4);
+  // gedreht: Breite H, Hoehe W
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const [u, v] = rot === 90 ? [H - 1 - y, x] : [y, W - 1 - x];
+      const s = (y * W + x) * 4, t = (v * H + u) * 4;
+      out[t] = d[s];
+      out[t + 1] = d[s + 1];
+      out[t + 2] = d[s + 2];
+      out[t + 3] = d[s + 3];
+    }
+  return { width: H, height: W, data: out };
+}
+
+/** Rechteck aus dem gedrehten Bild zurueck in Kartenbruchteile des Originals */
+function unrotate(r: Rect, rot: number): Rect {
+  if (rot === 90) return { x0: r.y0, x1: r.y1, y0: 1 - r.x1, y1: 1 - r.x0 };
+  if (rot === 270) return { x0: 1 - r.y1, x1: 1 - r.y0, y0: r.x0, y1: r.x1 };
+  return r;
+}
+
+async function ocrPage(img0: Raster, key: string, region: Region, rot = 0): Promise<OcrPage | null> {
   const file = path.join(ocrDir(), `${key}.json`);
   try {
     const c: OcrPage = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -282,6 +327,7 @@ async function ocrPage(img: Raster, key: string, region: Region): Promise<OcrPag
   } catch {
     /* noch nicht erkannt */
   }
+  const img = rotate(img0, rot);
   const { png, dark, ox, oy } = prepare(img, region);
   let data: any;
   try {
@@ -304,7 +350,7 @@ async function ocrPage(img: Raster, key: string, region: Region): Promise<OcrPag
           words.push({ t: w.text, l, c: Math.round(w.confidence), x0: fx(w.bbox.x0), x1: fx(w.bbox.x1), y0: fy(w.bbox.y0), y1: fy(w.bbox.y1) });
         }
       }
-  const page: OcrPage = { v: OCR_VERSION, dark, words, lines };
+  const page: OcrPage = { v: OCR_VERSION, dark, words, lines, rot };
   fs.mkdirSync(ocrDir(), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(page));
   return page;
@@ -482,12 +528,24 @@ function variants(a: string, name?: string): string[] {
       .replace(/\bmills? a card\b/gi, "puts the top card of their library into their graveyard")
       .replace(/\benters\b(?! the battlefield)/g, "enters the battlefield");
   add(errata(a));
+  // ganz alter Wortlaut (vor 2009): exile = "remove ... from the game", battlefield = "play",
+  // enters = "comes into play", Spells "cast" = "play", sterben = "is put into a graveyard from play"
+  const old = (s: string) =>
+    errata(s)
+      .replace(/\bexiled?\b/gi, (w) => (/d$/i.test(w) ? "removed from the game" : "remove from the game"))
+      .replace(/\benters the battlefield\b/gi, "comes into play")
+      .replace(/\b(?:on|onto) the battlefield\b/gi, "into play")
+      .replace(/\bthe battlefield\b/gi, "play")
+      .replace(/\bcast(s|ing)?\b/gi, (_w, x) => `play${x ?? ""}`)
+      .replace(/\bdies\b/gi, "is put into a graveyard from play");
+  add(old(a));
   if (name) {
     const names = [...new Set([name, name.split(" // ")[0], name.split(",")[0]])].filter((n) => n.length >= 3);
     const thisRe = /\bthis (creature|artifact|enchantment|permanent|land|card|spell|Aura|Equipment|Vehicle|planeswalker|Saga)\b/g;
     for (const n of names) {
       add(a.replace(thisRe, n));
       add(errata(a).replace(thisRe, n));
+      add(old(a).replace(thisRe, n));
     }
   }
   return out;
@@ -514,6 +572,41 @@ function locateIn(page: OcrPage, abilities: string[], name?: string): { marks: R
       }
     }
     const words = A.filter((x) => x !== SYM).length;
+    // Die lokale Ausrichtung kann vor dem letzten Satz aufhoeren (falsch gelesene Woerter
+    // drücken die Wertung). Rest der Faehigkeit vorwaerts/rueckwaerts weitersuchen, auch ueber
+    // Zeilen: je Faehigkeits-Wort hoechstens 3 OCR-Woerter ueberspringen, nach 3 Fehlschlaegen Schluss.
+    if (m) {
+      const extend = (dir: 1 | -1) => {
+        let ai = dir > 0 ? m!.a1 + 1 : m!.a0 - 1, oj = dir > 0 ? m!.o1 + 1 : m!.o0 - 1, miss = 0;
+        while (ai >= 0 && ai < A.length && oj >= 0 && oj < O.length && miss < 3) {
+          if (A[ai] === SYM) {
+            ai += dir;
+            continue;
+          }
+          let found = -1;
+          for (let s = 0; s <= 3; s++) {
+            const j = oj + dir * s;
+            if (j < 0 || j >= O.length || used.has(j)) break;
+            if (pairScore(A[ai], O[j]) > 0 && (A[ai].length >= 3 || s === 0)) {
+              found = j;
+              break;
+            }
+          }
+          if (found >= 0) {
+            m!.hits.add(found);
+            if (dir > 0) (m!.o1 = found), (m!.a1 = ai);
+            else (m!.o0 = found), (m!.a0 = ai);
+            oj = found + dir;
+            miss = 0;
+          } else miss++;
+          ai += dir;
+        }
+      };
+      extend(1);
+      extend(-1);
+      const hitWords = [...m.hits].filter((j) => O[j] !== JUNK).length;
+      m.cover = Math.max(m.cover, words ? Math.min(1, hitWords / words) : 0);
+    }
     // sehr kurze Faehigkeiten ("{T}: Add {C}{C}.") brauchen alle Woerter
     const need = words <= 3 ? 0.99 : MIN_COVER;
     if (!m || m.cover < need) {
@@ -562,33 +655,64 @@ export async function locateAbilities(
   const label = k.label ?? k.name ?? k.scryfallId ?? "?";
   const empty = (src: string): AbilityLocation => ({ src, marks: abilities.map(() => []), scores: abilities.map(() => 0), box: { y0: 0.615, y1: 0.915 } });
   const choice = k.scryfallId ? await choosePrint(k.scryfallId) : null;
-  const urls = choice?.faces.length ? choice.faces : [k.image?.replace(/\/(normal|large)\//, "/png/").replace(/\.jpg(\?|$)/, ".png$1"), k.image].filter((x): x is string => !!x);
-  // Sagas: Text links, Bild rechts; Klassen/Faelle: eigenes Layout -> fast ganze Karte
-  const regionsFor = (tl: string): [string, Region][] =>
-    /\bSaga\b/.test(tl) ? [["saga", REGION_SAGA], ["full", REGION_FULL]] : /\b(Class|Case)\b/.test(tl) ? [["full", REGION_FULL]] : [["box", REGION_BOX], ["full", REGION_FULL]];
+  const own = [k.image?.replace(/\/(normal|large)\//, "/png/").replace(/\.jpg(\?|$)/, ".png$1"), k.image].filter((x): x is string => !!x);
+  // Sagas: Text links, Bild rechts; Klassen/Faelle: eigenes Layout -> fast ganze Karte;
+  // Raum-/Split-Karten: beide Tueren quer gedruckt -> Bild drehen (Richtung probieren), ganze Karte
+  const split = choice?.layout === "split" || /\bRoom\b/.test(choice?.typeLine ?? "");
+  const regionsFor = (tl: string): [string, Region, number][] =>
+    split
+      ? [90, 270].flatMap((r): [string, Region, number][] => [[`rot${r}a`, ROOM_A, r], [`rot${r}b`, ROOM_B, r]])
+      : /\bSaga\b/.test(tl)
+        ? [["saga", REGION_SAGA, 0], ["full", REGION_FULL, 0]]
+        : /\b(Class|Case)\b/.test(tl)
+          ? [["full", REGION_FULL, 0]]
+          : [["box", REGION_BOX, 0], ["full", REGION_FULL, 0]];
+  const nFound = (x: AbilityLocation) => x.marks.filter((m) => m.length).length;
   let first: AbilityLocation | null = null;
-  for (let face = 0; face < urls.length; face++) {
-    const got = await fetchBytes(urls[face]);
-    if (!got) continue;
-    const src = `data:${got.type};base64,${got.buf.toString("base64")}`;
-    if (!first) first = empty(src);
-    if (!abilities.length) return first;
-    const img = decode(got.buf);
-    if (!img) continue;
-    const tl = (choice?.typeLine ?? "").split(" // ")[face] ?? choice?.typeLine ?? "";
-    const id = choice?.id ?? k.scryfallId ?? urls[face].replace(/\W+/g, "").slice(-40);
-    for (const [rname, region] of regionsFor(tl)) {
-      const page = await ocrPage(img, `${id}-${face}-${rname}`, region);
-      if (!page) continue;
-      const { marks, scores } = locateIn(page, abilities, k.name);
-      const res: AbilityLocation = { src, marks, scores, box: textBox(page), printId: choice?.id, face, dark: page.dark, ...(opts.debug ? { words: page.words } : {}) };
-      if (marks.every((m) => m.length)) return res;
-      // teilweise gefunden: merken, aber andere Seite / groesseren Ausschnitt noch probieren
-      if (!first.marks.some((m) => m.length) || marks.filter((m) => m.length).length > first.marks.filter((m) => m.length).length) first = res;
+  /** urls: je Seite ein Bild (fromChoice) bzw. Ausweich-Adressen desselben Bildes */
+  const attempt = async (urls: string[], fromChoice: boolean): Promise<AbilityLocation | null> => {
+    for (let face = 0; face < urls.length; face++) {
+      const got = await fetchBytes(urls[face]);
+      if (!got) continue;
+      const src = `data:${got.type};base64,${got.buf.toString("base64")}`;
+      if (!first) first = empty(src);
+      if (!abilities.length) return first;
+      const img = decode(got.buf);
+      if (!img) continue;
+      const tl = fromChoice ? ((choice?.typeLine ?? "").split(" // ")[face] ?? choice?.typeLine ?? "") : (choice?.typeLine ?? "");
+      const id = fromChoice && choice ? choice.id : urls[face].replace(/\W+/g, "").slice(-40);
+      const f = fromChoice ? face : 0;
+      for (const [rname, region, rot] of regionsFor(tl)) {
+        const page = await ocrPage(img, `${id}-${f}-${rname}`, region, rot);
+        if (!page) continue;
+        const found = locateIn(page, abilities, k.name);
+        const marks = found.marks.map((ms) => ms.map((r) => unrotate(r, page.rot ?? 0)));
+        const res: AbilityLocation = {
+          src,
+          marks,
+          scores: found.scores,
+          box: page.rot ? { y0: 0.1, y1: 0.95 } : textBox(page),
+          printId: fromChoice ? choice?.id : undefined,
+          face: f,
+          dark: page.dark,
+          ...(opts.debug ? { words: page.words } : {}),
+        };
+        if (marks.every((m) => m.length)) return res;
+        // teilweise gefunden: merken, aber andere Seite / anderen Ausschnitt noch probieren
+        if (!nFound(first) || nFound(res) > nFound(first)) first = res;
+      }
+      if (!fromChoice) break; // Ausweich-Adressen: erstes ladbares Bild reicht
     }
-    if (urls.length === 1 || !choice) break;
+    return null;
+  };
+  const done = (choice?.faces.length && (await attempt(choice.faces, true))) || null;
+  if (done) return done;
+  // gewaehlter Druck nicht ladbar (oder keine ID): Bild der Karte selbst
+  if (!first && own.length) {
+    const alt = await attempt(own, false);
+    if (alt) return alt;
   }
-  const res = first ?? empty("");
+  const res: AbilityLocation = first ?? empty("");
   const missing = abilities.filter((_, i) => !res.marks[i]?.length);
   if (missing.length && abilities.length) console.warn(`[ocr] ${label}: Faehigkeit nicht sicher im Bild gefunden, keine Markierung: ${missing.map((a) => `"${a.slice(0, 50)}"`).join(", ")}`);
   return res;

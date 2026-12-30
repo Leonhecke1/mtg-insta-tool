@@ -50,6 +50,10 @@ const COMBO_CARDS: [string, string?][] = [
   ["Food Chain"],
   ["Squee, the Immortal"],
   ["Gravecrawler"],
+  // QA-Faelle: mehrsaetzige Faehigkeit, alter Wortlaut, Raum-Karte (Text quer)
+  ["Thassa's Oracle", "742-1295"],
+  ["Demonic Consultation", "742-1295"],
+  ["Secret Arcade // Dusty Parlor", "3729-6023"],
 ];
 /** Commander & Sonderfaelle: Name -> Muster fuer die Faehigkeit (wie partnerAbility/engineClaim) */
 const MANUAL: [string, RegExp][] = [
@@ -150,6 +154,12 @@ function debugPng(src: string, marks: { x0: number; x1: number; y0: number; y1: 
   const nukaAb = specs.find((s) => s.name === "Nuka-Cola Vending Machine")?.abilities ?? [];
   specs.push({ name: "Nuka-Cola (SLD id, print swap)", abilities: nukaAb, id: NUKA_SLD, source: "dark print" });
   specs.push({ name: "Nuka-Cola (SLD image, dark OCR)", abilities: nukaAb, image: `https://cards.scryfall.io/png/front/b/d/${NUKA_SLD}.png`, source: "dark print" });
+  // alter Wortlaut erzwungen: Ice-Age-Druck (1995, "Remove ... from the game") nur ueber das Bild
+  const consAb = specs.find((s) => s.name === "Demonic Consultation")?.abilities ?? [];
+  specs.push({ name: "Demonic Consultation (1995 print, old wording)", abilities: consAb, image: "https://cards.scryfall.io/png/front/8/d/8d727b9b-6114-414d-9172-16b6e1db41cc.png", source: "old print" });
+  // gewaehlter Druck nicht ladbar -> Ausweichen auf das Kartenbild selbst
+  const thassa = specs.find((s) => s.name === "Thassa's Oracle");
+  if (thassa) specs.push({ ...thassa, name: "Thassa's Oracle (bad print id, image fallback)", id: "00000000-0000-4000-8000-000000000000", source: "fallback" });
   const results: any[] = [];
   for (const s of specs) {
     if (filter && !s.name.toLowerCase().includes(filter)) continue;

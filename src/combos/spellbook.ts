@@ -499,6 +499,29 @@ function unusualPlacement(card: ComboCard): string {
 const capFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
+ * Text auf hoechstens max Zeichen kuerzen, aber nie mitten im Wort und moeglichst an einer
+ * Satzgrenze: zuerst ganze Saetze, dann Nebensatz-Grenzen (", " "; " " (" " — "), sonst
+ * Wortgrenze; nie mit "and", "an", "the", "plus" ... enden.
+ *   "You have a number of cards in hand that is above your maximum hand size, one of which must be a land card"
+ *   -> (60) "You have a number of cards in hand that is above your maximum hand size"
+ */
+export function shortenAtClause(s: string, max: number): string {
+  const t = s.trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max + 1);
+  const at = (re: RegExp) => {
+    let best = -1;
+    for (const m of cut.matchAll(re)) if ((m.index ?? 0) <= max) best = m.index ?? best;
+    return best;
+  };
+  let end = at(/[.!?](?=\s)/g);
+  if (end < max * 0.4) end = at(/,\s|;\s|\s\(|\s[—–-]\s/g);
+  let out = end >= max * 0.4 ? t.slice(0, end) : cut.replace(/\s+\S*$/, "");
+  while (/\s(a|an|the|and|or|plus|with|for|of|to|from|into|onto|your|that|which|who|is|are|in|on|at|as|by|if|then|its|their)$/i.test(out)) out = out.replace(/\s+\S+$/, "");
+  return out.replace(/[,;:\s]+$/, "");
+}
+
+/**
  * Alles, was die Combo ausser den benannten Karten braucht, als kurze Anzeige-Zeilen
  * (Englisch, ohne Punkt am Ende), in dieser Reihenfolge:
  *  1. frei waehlbare Zusatzkarten:  "Any Persist Creature on the battlefield"
@@ -508,13 +531,16 @@ const capFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
  *  4. optional Mana:                "Mana: {U}{U}{B}"  (nur mit { mana: true })
  * Leeres Array = die Combo braucht nichts weiter. Fuer Caption und Reel-Anzeige.
  */
-export function comboRequirementLines(c: Combo, opts: { max?: number; mana?: boolean } = {}): string[] {
+export function comboRequirementLines(c: Combo, opts: { max?: number; mana?: boolean; maxLen?: number } = {}): string[] {
   const lines = [
     ...(c.requires ?? []).map((r) => capFirst(comboRequirementText(r))),
     ...c.cards.map(unusualPlacement).filter(Boolean),
     ...(c.prerequisites ?? []),
     ...(opts.mana && c.manaNeeded ? [`Mana: ${c.manaNeeded}`] : []),
-  ].map((l) => l.trim().replace(/\.$/, ""));
+  ].map((l) => {
+    const t = l.trim().replace(/\.$/, "");
+    return opts.maxLen ? shortenAtClause(t, opts.maxLen) : t;
+  });
   const seen = new Set<string>();
   return lines.filter((l) => l && !seen.has(l.toLowerCase()) && seen.add(l.toLowerCase())).slice(0, opts.max ?? 6);
 }
