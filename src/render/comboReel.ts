@@ -3,7 +3,7 @@ import * as path from "path";
 
 import puppeteer, { Browser } from "puppeteer";
 import { config } from "../config";
-import { spawnFfmpeg } from "./procs";
+import { spawnFfmpeg, writeFrame } from "./procs";
 import { Combo, comboCountLabel, comboPieceCount, comboPlacementText, comboRequirementLines, comboRequirementText } from "../combos/spellbook";
 import { escapeHtml } from "./components";
 import { FONT_STACK, MANA_CIRCLE_COLORS } from "./theme";
@@ -521,7 +521,7 @@ export async function renderComboVideo(o: {
       await page.evaluate(`window.renderAt(${(f / FPS).toFixed(4)})`);
       const buf = (await page.screenshot({ type: "jpeg", quality: 90 })) as Buffer;
       if (f === coverFrame) fs.writeFileSync(cover, buf);
-      if (!ff.stdin!.write(buf)) await new Promise((r) => ff.stdin!.once("drain", r));
+      await writeFrame(ff, done, buf);
     }
   } catch (e) {
     ff.kill("SIGKILL");

@@ -21,7 +21,7 @@ import { mediaUrls, runDailyNow, runSchedulerNow, startScheduler } from "./queue
 import { fetchNextDeck, isDayTaken, planInfo } from "./sourcing/dailyDeck";
 import { draftCombo } from "./combos/comboDraft";
 import { comboIdFrom } from "./combos/spellbook";
-import { getTask, listTasks, startTask } from "./tasks/tasks";
+import { cancelTask, getTask, listTasks, startTask } from "./tasks/tasks";
 import { creditFromText, igCaption } from "./skills/igCaption";
 import { lintCaption } from "./skills/caption";
 import { humanize } from "./skills/human";
@@ -394,6 +394,12 @@ app.get("/api/tasks", (_req, res) => {
 });
 app.get("/api/tasks/:id", (req, res) => {
   const t = getTask(req.params.id);
+  if (!t) return res.status(404).json({ error: "not found" });
+  res.json(t);
+});
+
+app.post("/api/tasks/:id/cancel", (req, res) => {
+  const t = cancelTask(req.params.id);
   if (!t) return res.status(404).json({ error: "not found" });
   res.json(t);
 });

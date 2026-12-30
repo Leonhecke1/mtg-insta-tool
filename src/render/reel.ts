@@ -1,10 +1,11 @@
 import * as fs from "fs";
+import { TaskCancelled } from "../tasks/tasks";
 import * as path from "path";
 import { execFile, spawn } from "child_process";
 import { promisify } from "util";
 import puppeteer, { Browser } from "puppeteer";
 import { config } from "../config";
-import { spawnFfmpeg } from "./procs";
+import { spawnFfmpeg, writeFrame } from "./procs";
 import { buildSoundtrack, Cue } from "./sound";
 import { audioArgs, LAND, STYLE_HTML, STYLE_JS, styleCss } from "./reelStyle";
 import { Deck } from "../types";
@@ -689,7 +690,7 @@ export async function buildReel(deck: Deck, jobDir: string, opts: ReelOptions = 
       const buf = (await page.screenshot({ type: "jpeg", quality: 90 })) as Buffer;
       // Titelbild aus der Hook-Szene (Vorschau in der App + Reel-Cover bei Instagram)
       if (f === coverFrame) fs.writeFileSync(reelCoverPath(out), buf);
-      if (!ff.stdin!.write(buf)) await new Promise((r) => ff.stdin!.once("drain", r));
+      await writeFrame(ff, ffDone, buf);
     }
   } catch (err) {
     ff.kill("SIGKILL");
@@ -877,6 +878,7 @@ export async function synthesizeVoices(
     try {
       return await synthesizeKokoro(texts, dir, prefix, report);
     } catch (err) {
+      if (err instanceof TaskCancelled) throw err;
       console.warn(`[tts] Kokoro fehlgeschlagen, nutze Piper: ${err instanceof Error ? err.message : err}`);
     }
   }
@@ -884,6 +886,7 @@ export async function synthesizeVoices(
     try {
       return await synthesizeVoiceStudio(texts, dir, prefix, report);
     } catch (err) {
+      if (err instanceof TaskCancelled) throw err;
       console.warn(`[tts] VoiceStudio fehlgeschlagen, nutze Piper: ${err instanceof Error ? err.message : err}`);
     }
   }
@@ -891,6 +894,7 @@ export async function synthesizeVoices(
     try {
       return await synthesizeDia(texts, dir, prefix, report);
     } catch (err) {
+      if (err instanceof TaskCancelled) throw err;
       console.warn(`[tts] Dia fehlgeschlagen, nutze Piper: ${err instanceof Error ? err.message : err}`);
     }
   }
@@ -923,7 +927,11 @@ async function synthesizeKokoro(
   let n = 0;
   proc.stdout?.on("data", (d) => {
     n += (String(d).match(/^OK \d+/gm) ?? []).length;
-    report(`Sprachaufnahme (Kokoro) ${n}/${texts.length}`, (n / texts.length) * 0.08);
+    try {
+      report(`Sprachaufnahme (Kokoro) ${n}/${texts.length}`, (n / texts.length) * 0.08);
+    } catch {
+      /* abgebrochen: der Prozess wird bereits beendet */
+    }
   });
   const timer = setTimeout(() => proc.kill("SIGKILL"), config.kokoroTimeoutMin * 60_000);
   try {
@@ -958,7 +966,11 @@ async function synthesizeDia(
   let n = 0;
   proc.stdout?.on("data", (d) => {
     n += (String(d).match(/^OK \d+/gm) ?? []).length;
-    report(`Sprachaufnahme (Dia) ${n}/${texts.length}`, (n / texts.length) * 0.08);
+    try {
+      report(`Sprachaufnahme (Dia) ${n}/${texts.length}`, (n / texts.length) * 0.08);
+    } catch {
+      /* abgebrochen: der Prozess wird bereits beendet */
+    }
   });
   const timer = setTimeout(() => proc.kill("SIGKILL"), config.diaTimeoutMin * 60_000);
   try {

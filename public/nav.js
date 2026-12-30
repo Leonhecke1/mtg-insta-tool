@@ -71,7 +71,9 @@
     .task .bar i { display: block; height: 100%; background: #C2D8CB; transition: width .6s ease; }
     .task.indet .bar i { width: 35% !important; animation: tslide 1.2s infinite ease-in-out; }
     @keyframes tslide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
-    .task.done { background: #2F6B3A; } .task.failed { background: #A23B2A; }
+    .task.done { background: #2F6B3A; } .task.failed { background: #A23B2A; } .task.cancelled { background: #4A463E; }
+    .task .top button[data-cancel] { text-decoration: none; font-size: 12px; font-weight: 600; padding: 3px 9px; margin-left: 6px;
+      border: 1px solid rgba(255,255,255,.35); border-radius: 999px; }
     .task a, .task button { color: inherit; font: inherit; font-weight: 600; background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
     .task .acts { display: flex; gap: 14px; margin-top: 4px; }
     .task.slim { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
@@ -121,8 +123,12 @@
     box.innerHTML = visible.map((t) => {
       const pct = t.progress == null ? null : Math.round(t.progress * 100);
       if (t.status === "running") {
-        return `<div class="task ${pct == null ? "indet" : ""}"><div class="top"><b>${esc(t.label)}</b><span class="pct">${pct == null ? "" : pct + " %"}</span></div>
+        return `<div class="task ${pct == null ? "indet" : ""}"><div class="top"><b>${esc(t.label)}</b><span class="pct">${pct == null ? "" : pct + " %"}<button data-cancel="${t.id}">Abbrechen</button></span></div>
           <div class="step">${esc(t.step)}</div><div class="bar"><i style="width:${pct ?? 0}%"></i></div></div>`;
+      }
+      if (t.status === "cancelled") {
+        return `<div class="task slim cancelled"><span class="ok">■</span><b>${esc(t.label)}<small>Abgebrochen</small></b>
+          <button data-dismiss="${t.id}" aria-label="Ausblenden">×</button></div>`;
       }
       const ok = t.status === "done";
       // Fertig/Fehler als kompakte Zeile, damit nichts verdeckt wird
@@ -136,7 +142,15 @@
     const running = list.some((t) => t.status === "running");
     timer = setTimeout(pollTasks, running ? 1500 : 15000);
   }
-  box.addEventListener("click", (e) => {
+  box.addEventListener("click", async (e) => {
+    const cancelId = e.target.dataset && e.target.dataset.cancel;
+    if (cancelId) {
+      e.target.disabled = true;
+      e.target.textContent = "Bricht ab …";
+      try { await fetch(`/api/tasks/${cancelId}/cancel`, { method: "POST" }); } catch {}
+      pollTasks();
+      return;
+    }
     const id = e.target.dataset && e.target.dataset.dismiss;
     if (!id) return;
     dismissed.add(id); saveDismissed(); pollTasks();

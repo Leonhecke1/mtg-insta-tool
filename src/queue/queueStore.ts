@@ -3,6 +3,7 @@ import * as path from "path";
 import low, { LowdbSync } from "lowdb";
 import FileSync from "lowdb/adapters/FileSync";
 import { config } from "../config";
+import { throwIfTaskCancelled } from "../tasks/tasks";
 
 /**
  * Freigabe-Warteschlange. Alles, was oeffentlich unter dem Account erscheint,
@@ -68,6 +69,8 @@ function getDb(): LowdbSync<Schema> {
 }
 
 export function addItem(item: QueueItem): void {
+  // Ein abgebrochener Auftrag soll keinen Entwurf mehr anlegen
+  throwIfTaskCancelled();
   getDb().get("items").push(item).write();
 }
 

@@ -1,4 +1,5 @@
 import { ChildProcess, spawn } from "child_process";
+import { currentTaskSignal, TaskCancelled } from "../tasks/tasks";
 
 /**
  * Laufende ffmpeg-Prozesse. Zwei Zwecke:
@@ -14,6 +15,11 @@ let shuttingDown = false;
 export function spawnFfmpeg(bin: string, args: string[]): { proc: ChildProcess; done: Promise<void> } {
   const proc = spawn(bin, args);
   running.add(proc);
+  // Gehoert der Prozess zu einem Auftrag, beendet "Abbrechen" ihn sofort
+  const signal = currentTaskSignal();
+  const onAbort = () => proc.kill("SIGKILL");
+  if (signal?.aborted) onAbort();
+  else signal?.addEventListener("abort", onAbort, { once: true });
   let stderr = "";
   // Schreiben in ein beendetes ffmpeg (EPIPE) darf den Server nicht beenden
   proc.stdin?.on("error", () => undefined);
@@ -23,10 +29,12 @@ export function spawnFfmpeg(bin: string, args: string[]): { proc: ChildProcess; 
       running.delete(proc);
       reject(err);
     });
-    proc.on("close", (code, signal) => {
+    proc.on("close", (code, sig) => {
       running.delete(proc);
+      signal?.removeEventListener("abort", onAbort);
       if (code === 0) return resolve();
-      reject(new Error(shuttingDown ? "Abgebrochen durch Neustart" : `${bin.split(/[\\/]/).pop()} exit ${code ?? signal}:${stderr.slice(-800)}`));
+      if (signal?.aborted) return reject(new TaskCancelled());
+      reject(new Error(shuttingDown ? "Abgebrochen durch Neustart" : `${bin.split(/[\\/]/).pop()} exit ${code ?? sig}:${stderr.slice(-800)}`));
     });
   });
   done.catch(() => undefined); // wird vom Aufrufer trotzdem per await ausgewertet
@@ -47,4 +55,24 @@ export function killAllRenders(): number {
 
 export function isShuttingDown(): boolean {
   return shuttingDown;
+}
+
+/**
+ * Ein Bild in ffmpegs stdin schreiben und bei vollem Puffer auf "drain" warten.
+ * Endet ffmpeg vorher (Absturz, Abbrechen), wird nicht ewig gewartet: dann
+ * kommt der Fehler von `done` (bzw. TaskCancelled) zurueck.
+ */
+export async function writeFrame(proc: ChildProcess, done: Promise<void>, buf: Buffer): Promise<void> {
+  const stdin = proc.stdin!;
+  if (stdin.destroyed || proc.exitCode !== null || proc.signalCode !== null) {
+    await done;
+    throw new Error("ffmpeg wurde beendet");
+  }
+  if (stdin.write(buf)) return;
+  await Promise.race([
+    new Promise<void>((r) => stdin.once("drain", () => r())),
+    done.then(() => {
+      throw new Error("ffmpeg wurde vorzeitig beendet");
+    }),
+  ]);
 }
