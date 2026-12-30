@@ -13,6 +13,8 @@ import { humanize } from "../skills/human";
 import { buildSoundtrack, Cue } from "./sound";
 import { activatedEffect, asWhichClause, asYouClause, end, lcFirst, startsWithVerb } from "../skills/narration";
 import { audioArgs, LAND, STYLE_HTML, STYLE_JS, styleCss } from "./reelStyle";
+import { getSettings } from "../settings/appSettings";
+import { buildDetailComboReel } from "./comboReelDetail";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const ffmpegPath: string | null = require("ffmpeg-static");
@@ -51,7 +53,7 @@ interface Beat {
 }
 
 /** Text auf hoechstens max Zeichen kuerzen, bevorzugt an Satzzeichen */
-function trimClause(s: string, max: number): string {
+export function trimClause(s: string, max: number): string {
   const t = s.trim().replace(/\.$/, "");
   if (t.length <= max) return t;
   const cut = t.slice(0, max);
@@ -70,7 +72,7 @@ interface TimedBeat extends Beat {
   voiceSec: number;
 }
 
-const NUM = ["zero", "One", "Two", "Three", "Four", "Five"];
+export const NUM = ["zero", "One", "Two", "Three", "Four", "Five"];
 
 // Zeitpunkte innerhalb der Szenen (Bild und Ton nutzen dieselben Werte)
 const INF_AT = 1.4; // Ergebnis: Zaehler springt auf unendlich
@@ -120,7 +122,7 @@ function soundCues(beats: TimedBeat[], ncards: number): { cues: Cue[]; impacts: 
 }
 
 /** Kurze, sprechbare Fassung eines Ergebnisses ("Infinite colorless mana") */
-function resultShort(c: Combo): string {
+export function resultShort(c: Combo): string {
   const r = c.results[0] ?? "something wild";
   return r.length > 60 ? r.slice(0, 57).replace(/\s+\S*$/, "") + "…" : r;
 }
@@ -129,7 +131,7 @@ function resultShort(c: Combo): string {
  * Faehigkeit zum Vorlesen: ohne Faehigkeitswort-Praefix ("Landfall — Whenever ..." -> "Whenever ..."),
  * Modi als Aufzaehlung ("choose up to one — • Return A. • Return B." -> "choose up to one: return A, or return B").
  */
-function spokenAbility(a: string): string {
+export function spokenAbility(a: string): string {
   let t = a.trim().replace(/^[A-Z][a-z]+(?: [a-z]+)* — (?=[A-Z])/, "");
   if (t.includes("•")) {
     const [head, ...modes] = t.split("•").map((x) => x.trim().replace(/\.$/, ""));
@@ -139,7 +141,7 @@ function spokenAbility(a: string): string {
 }
 
 /** Kosten einer aktivierten Faehigkeit als Verbphrase ("{T}" -> "tap it", "{3}" -> "pay {3}"), sonst null */
-function spokenCost(cost: string): string | null {
+export function spokenCost(cost: string): string | null {
   if (!cost || cost.length > 50 || /["”]/.test(cost)) return null;
   const parts = cost.split(/,\s*/).map((p) =>
     p === "{T}" ? "tap it" : p === "{Q}" ? "untap it" : /^(\{[^}]+\})+$/.test(p) ? `pay ${p}` : startsWithVerb(p) ? lcFirst(p) : null
@@ -457,24 +459,14 @@ function pageHtml(c: Combo, beats: TimedBeat[], total: number, hookScreen: strin
 </script></body></html>`;
 }
 
-export async function buildComboReel(
-  c: Combo,
-  onProgress: (step: string, p?: number) => void = () => undefined
-): Promise<{ video: string; cover: string | null }> {
-  if (!ffmpegPath) throw new Error("ffmpeg-static binary not available on this platform");
-  const dir = path.join(config.outDir, "combos", c.id.replace(/[^\w-]/g, "_"));
-  fs.mkdirSync(dir, { recursive: true });
-  const { beats: script, hookScreen } = comboScript(c);
+export type ComboReelStyle = "classic" | "detail";
 
-  const voices = await synthesizeVoices(
-    script.map((b) => speakable(b.say)),
-    dir,
-    "voice-",
-    (s, p) => onProgress(`Combo-Reel: ${s}`, p)
-  );
-  // Ohne Stimme: Lesezeit fuer die Untertitel (~15 Zeichen pro Sekunde)
+type Voice = { file: string; seconds: number } | null;
+
+/** Zeitachse: jede Szene dauert so lange wie ihre Stimme (ohne Stimme: Lesezeit, ~17 Zeichen pro Sekunde) */
+export function timeBeats<B extends { say: string; base: number }>(script: B[], voices: Voice[]): { beats: (B & { start: number; dur: number; voiceSec: number })[]; total: number } {
   let t = 0;
-  const beats: TimedBeat[] = script.map((b, i) => {
+  const beats = script.map((b, i) => {
     const v = voices[i];
     const read = b.say.length / 17 + 0.5;
     const dur = Math.max(b.base, v ? v.seconds + 0.3 : read);
@@ -482,17 +474,34 @@ export async function buildComboReel(
     t += dur;
     return tb;
   });
-  const total = t;
-  const frames = Math.round(total * FPS);
+  return { beats, total: t };
+}
 
+/**
+ * Gemeinsamer Renderer beider Stile: Tonspur bauen, Seite Bild fuer Bild per
+ * Puppeteer abfilmen und mit ffmpeg zu MP4 (H.264 + AAC) kodieren.
+ */
+export async function renderComboVideo(o: {
+  dir: string;
+  video: string;
+  html: string;
+  total: number;
+  voices: Voice[];
+  starts: number[];
+  cues: Cue[];
+  resolveAt: number;
+  coverAt: number;
+  onProgress: (step: string, p?: number) => void;
+}): Promise<{ video: string; cover: string | null }> {
+  if (!ffmpegPath) throw new Error("ffmpeg-static binary not available on this platform");
+  const { dir, video, total, voices, onProgress } = o;
+  const frames = Math.round(total * FPS);
   // Soundeffekte + Untermalung (im Code erzeugt), Musik wird unter der Stimme leiser
-  const { cues, impacts, resolveAt } = soundCues(beats, c.cards.length);
   const sfxFile = path.join(dir, "sfx.wav");
   const musicFile = path.join(dir, "music.wav");
-  buildSoundtrack(cues, total, resolveAt, sfxFile, musicFile);
+  buildSoundtrack(o.cues, total, o.resolveAt, sfxFile, musicFile);
 
-  const video = path.join(dir, "reel.mp4");
-  const spoken = voices.flatMap((v, i) => (v ? [{ file: v.file, at: beats[i].start + 0.1 }] : []));
+  const spoken = voices.flatMap((v, i) => (v ? [{ file: v.file, at: o.starts[i] + 0.1 }] : []));
   const args = ["-y", "-f", "image2pipe", "-framerate", String(FPS), "-c:v", "mjpeg", "-i", "-", ...audioArgs(sfxFile, musicFile, spoken, total)];
   args.push("-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-r", String(FPS), "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", video);
 
@@ -504,9 +513,9 @@ export async function buildComboReel(
     browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox", "--disable-setuid-sandbox"] });
     const page = await browser.newPage();
     await page.setViewport({ width: W, height: H, deviceScaleFactor: 1 });
-    await page.setContent(pageHtml(c, beats, total, hookScreen, impacts), { waitUntil: "networkidle0", timeout: 90_000 });
+    await page.setContent(o.html, { waitUntil: "networkidle0", timeout: 90_000 });
     await page.evaluate("window.assetsReady()");
-    const coverFrame = Math.min(frames - 1, Math.round(1.8 * FPS));
+    const coverFrame = Math.min(frames - 1, Math.round(o.coverAt * FPS));
     for (let f = 0; f < frames; f++) {
       if (f % 15 === 0) onProgress(`Combo-Reel: Bild ${f + 1} von ${frames}`, 0.1 + 0.85 * (f / frames));
       await page.evaluate(`window.renderAt(${(f / FPS).toFixed(4)})`);
@@ -526,6 +535,43 @@ export async function buildComboReel(
   voices.forEach((v) => v && fs.rmSync(v.file, { force: true }));
   [sfxFile, musicFile].forEach((f) => fs.rmSync(f, { force: true }));
   return { video, cover: fs.existsSync(cover) ? cover : null };
+}
+
+/**
+ * Combo-Reel bauen. Stil: opts.style, sonst Einstellung comboReelStyle (Standard "classic").
+ * "detail" ist der Test-Stil aus comboReelDetail.ts.
+ */
+export async function buildComboReel(
+  c: Combo,
+  onProgress: (step: string, p?: number) => void = () => undefined,
+  opts: { style?: ComboReelStyle } = {}
+): Promise<{ video: string; cover: string | null }> {
+  if (!ffmpegPath) throw new Error("ffmpeg-static binary not available on this platform");
+  if ((opts.style ?? getSettings().comboReelStyle) === "detail") return buildDetailComboReel(c, onProgress);
+  const dir = path.join(config.outDir, "combos", c.id.replace(/[^\w-]/g, "_"));
+  fs.mkdirSync(dir, { recursive: true });
+  const { beats: script, hookScreen } = comboScript(c);
+
+  const voices = await synthesizeVoices(
+    script.map((b) => speakable(b.say)),
+    dir,
+    "voice-",
+    (s, p) => onProgress(`Combo-Reel: ${s}`, p)
+  );
+  const { beats, total } = timeBeats(script, voices);
+  const { cues, impacts, resolveAt } = soundCues(beats, c.cards.length);
+  return renderComboVideo({
+    dir,
+    video: path.join(dir, "reel.mp4"),
+    html: pageHtml(c, beats, total, hookScreen, impacts),
+    total,
+    voices,
+    starts: beats.map((b) => b.start),
+    cues,
+    resolveAt,
+    coverAt: 1.8,
+    onProgress,
+  });
 }
 
 const tag = (s: string) => "#" + s.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
