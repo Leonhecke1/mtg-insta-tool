@@ -216,7 +216,7 @@ export function table3dPageHtml(o: Page3dInput): string {
     while (fs > min && over()) { fs -= 2; el.style.fontSize = fs + "px"; }
     // passt eine Zeile (lange Voraussetzung, Plan-Schritt) auch in Mindestgroesse nicht: zweizeilig statt abgeschnitten
     if (over() && el.classList.contains("fit1")) {
-      el.style.whiteSpace = "normal"; el.style.lineHeight = "1.08"; el.style.height = "auto";
+      el.style.whiteSpace = "normal"; el.style.lineHeight = "1.08"; el.style.height = "auto"; el.style.overflow = "visible";
       fs = +el.dataset.max; el.style.fontSize = fs + "px";
       const two = () => el.scrollHeight > fs * 1.08 * 2 + 2 || el.scrollWidth > el.clientWidth + 1;
       while (fs > min && two()) { fs -= 2; el.style.fontSize = fs + "px"; }
