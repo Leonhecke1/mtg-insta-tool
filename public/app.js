@@ -1,24 +1,28 @@
 const state = { kind: "raw" };
 
-const tabs = document.querySelectorAll(".tab");
+const tabs = document.querySelectorAll(".source-tabs [data-kind]");
 const rawInput = document.getElementById("raw-input");
 const moxfieldInput = document.getElementById("moxfield-input");
 const archidektInput = document.getElementById("archidekt-input");
 
 tabs.forEach((tab) => {
   tab.addEventListener("click", () => {
-    tabs.forEach((t) => t.classList.remove("active"));
-    tab.classList.add("active");
+    tabs.forEach((t) => {
+      const on = t === tab;
+      t.classList.toggle("on", on);
+      t.setAttribute("aria-selected", String(on));
+    });
     state.kind = tab.dataset.kind;
-    rawInput.style.display = state.kind === "raw" ? "block" : "none";
-    moxfieldInput.style.display = state.kind === "moxfield" ? "block" : "none";
-    archidektInput.style.display = state.kind === "archidekt" ? "block" : "none";
+    rawInput.hidden = state.kind !== "raw";
+    moxfieldInput.hidden = state.kind !== "moxfield";
+    archidektInput.hidden = state.kind !== "archidekt";
   });
 });
 
 const generateBtn = document.getElementById("generate-btn");
 const generateStatus = document.getElementById("generate-status");
 const jobsList = document.getElementById("jobs-list");
+const jobsEmpty = document.getElementById("jobs-empty");
 const modalRoot = document.getElementById("edit-modal-root");
 
 generateBtn.addEventListener("click", async () => {
@@ -31,7 +35,7 @@ generateBtn.addEventListener("click", async () => {
 
   generateBtn.disabled = true;
   generateStatus.textContent =
-    "Generating slides... (Puppeteer + Scryfall" + (useLlm ? " + LLM" : "") + ", may take a moment)";
+    "Slides werden erstellt … (Puppeteer + Scryfall" + (useLlm ? " + KI" : "") + ", kann etwas dauern)";
 
   try {
     const res = await fetch("/api/jobs", {
@@ -40,11 +44,11 @@ generateBtn.addEventListener("click", async () => {
       body: JSON.stringify(payload),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Unknown error");
-    generateStatus.textContent = `Job ${data.id}: Status "${data.status}"`;
+    if (!res.ok) throw new Error(data.error || "Unbekannter Fehler");
+    generateStatus.textContent = `Job ${data.id} gestartet: ${statusLabel(data.status)}`;
     await refreshJobs();
   } catch (err) {
-    generateStatus.textContent = "Error: " + err.message;
+    generateStatus.textContent = "Fehler: " + err.message;
   } finally {
     generateBtn.disabled = false;
   }
@@ -52,9 +56,9 @@ generateBtn.addEventListener("click", async () => {
 
 function statusLabel(status) {
   const map = {
-    generating: "Generating...",
-    ready: "Done",
-    failed: "Failed",
+    generating: "Läuft …",
+    ready: "Fertig",
+    failed: "Fehlgeschlagen",
   };
   return map[status] || status;
 }
@@ -81,56 +85,60 @@ function saveCollapsed() {
   localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsedJobs]));
 }
 
-function jobCard(job, version) {
-  const el = document.createElement("div");
-  const isCollapsed = collapsedJobs.has(job.id);
-  el.className = "job-card" + (isCollapsed ? " collapsed" : "");
+const PILL_CLASS = { generating: "generating", ready: "ready", failed: "failed" };
 
+function jobCard(job, version) {
+  const el = document.createElement("section");
+  const isCollapsed = collapsedJobs.has(job.id);
+  el.className = "card job-card" + (isCollapsed ? " collapsed" : "");
+
+  let hasEditable = false;
   const slides = (job.slideUrls || [])
     .map((url, i) => {
       const kind = (job.slideKinds || [])[i];
       const editable = EDITABLE_KINDS.has(kind);
-      return `<img src="${url}?v=${version}" alt="slide" ${
-        editable ? `class="editable" data-job="${job.id}" data-kind="${kind}" title="Edit text"` : ""
+      if (editable) hasEditable = true;
+      return `<img src="${url}?v=${version}" alt="Slide ${i + 1}" loading="lazy" ${
+        editable ? `class="editable" data-job="${job.id}" data-kind="${kind}" title="Text bearbeiten"` : ""
       } />`;
     })
     .join("");
 
   const deck = job.deckSummary
-    ? `${job.deckSummary.commander} &middot; ${job.deckSummary.cardCount} cards &middot; ${job.deckSummary.colorIdentity.join("")}`
+    ? `${escapeHtml(job.deckSummary.commander)} · ${job.deckSummary.cardCount} Karten · ${job.deckSummary.colorIdentity.join("")}`
     : "";
 
   const fallbackNote =
     job.usedFallbackNames && job.usedFallbackNames.length > 0
-      ? `<div class="fallback-note">Scryfall was unreachable for ${job.usedFallbackNames.length} card(s) - used Moxfield/Archidekt data as fallback.</div>`
+      ? `<div class="note warn small">Scryfall war für ${job.usedFallbackNames.length} Karte(n) nicht erreichbar – Daten von Moxfield/Archidekt verwendet.</div>`
       : "";
 
   const actions = [];
   if (job.zipUrl) {
-    actions.push(`<a class="zip-link" href="${job.zipUrl}" download>Download ZIP</a>`);
+    actions.push(`<a class="btn btn-primary zip-link" href="${job.zipUrl}" download>ZIP herunterladen</a>`);
   }
   if (job.captionUrl) {
-    actions.push(`<a href="${job.captionUrl}" target="_blank">caption.txt</a>`);
+    actions.push(`<a class="btn btn-sm" href="${job.captionUrl}" target="_blank" rel="noopener">caption.txt</a>`);
   }
   if (job.status === "ready") {
-    actions.push(`<button type="button" data-edit-caption data-job="${job.id}">Edit Caption</button>`);
+    actions.push(`<button type="button" class="btn btn-sm" data-edit-caption data-job="${job.id}">Caption bearbeiten</button>`);
   }
 
   el.innerHTML = `
     <div class="job-header">
-      <button type="button" class="collapse-toggle" data-toggle-collapse data-job="${job.id}" title="Show/Hide">${
-        isCollapsed ? "▸" : "▾"
-      }</button>
-      <span class="badge status-${job.status}">${statusLabel(job.status)}</span>
+      <span class="pill ${PILL_CLASS[job.status] || "neutral"}">${statusLabel(job.status)}</span>
       <span class="job-id">${job.id}</span>
-      <span class="deck-line-inline">${deck}</span>
+      <span class="deck-line-inline truncate">${deck}</span>
+      <button type="button" class="btn btn-ghost btn-icon collapse-toggle" data-toggle-collapse data-job="${job.id}"
+        aria-expanded="${!isCollapsed}" aria-label="Job ein-/ausklappen">${isCollapsed ? "▸" : "▾"}</button>
     </div>
     <div class="job-body">
-      <div class="deck-line">${deck}</div>
+      ${deck ? `<div class="deck-line">${deck}</div>` : ""}
       ${fallbackNote}
-      ${job.error ? `<div class="error-line">${job.error}</div>` : ""}
-      <div class="slides">${slides}</div>
-      <div class="actions">${actions.join(" ")}</div>
+      ${job.error ? `<div class="note danger small break">${escapeHtml(job.error)}</div>` : ""}
+      ${slides ? `<div class="slides">${slides}</div>` : ""}
+      ${hasEditable ? `<p class="small muted slides-hint">Markierte Slides antippen, um den Text zu ändern.</p>` : ""}
+      ${actions.length ? `<div class="btn-row job-actions">${actions.join("")}</div>` : ""}
     </div>
   `;
 
@@ -180,39 +188,70 @@ async function refreshJobs() {
     const entry = renderedJobs.get(job.id);
     if (entry) jobsList.appendChild(entry.el);
   });
+
+  jobsEmpty.hidden = jobs.length > 0;
 }
 
-// --- Text-Editor-Modal -------------------------------------------------
+// --- Text-Editor (Bottom-Sheet) ----------------------------------------
 
 function closeModal() {
   modalRoot.innerHTML = "";
 }
 
-function modalShell(title, bodyHtml) {
+// Haelt das Sheet ueber der iOS-Tastatur: die sichtbare Hoehe
+// (visualViewport) wird als --vvh an den Scrim gegeben, damit die
+// Speichern-Leiste nie verdeckt wird.
+function fitSheetToViewport() {
+  const scrim = modalRoot.querySelector(".sheet-scrim");
+  const vv = window.visualViewport;
+  if (!scrim || !vv) return;
+  scrim.style.top = vv.offsetTop + "px";
+  scrim.style.height = vv.height + "px";
+  scrim.style.bottom = "auto";
+  scrim.style.setProperty("--vvh", vv.height + "px");
+}
+if (window.visualViewport) {
+  visualViewport.addEventListener("resize", fitSheetToViewport);
+  visualViewport.addEventListener("scroll", fitSheetToViewport);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && modalRoot.firstElementChild) closeModal();
+});
+
+function modalShell(title, bodyHtml, { canSave = true } = {}) {
   modalRoot.innerHTML = `
-    <div class="modal-overlay">
-      <div class="modal">
-        <h3>${title}</h3>
-        <div class="modal-body">${bodyHtml}</div>
-        <div class="modal-actions">
-          <button type="button" id="modal-cancel">Cancel</button>
-          <button type="button" id="modal-save" class="primary">Save &amp; re-render</button>
+    <div class="sheet-scrim">
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="sheet-head">
+          <h3 id="modal-title">${title}</h3>
+          <button type="button" class="btn btn-ghost btn-icon" id="modal-close" aria-label="Schließen">×</button>
         </div>
-        <p id="modal-status"></p>
+        <div class="sheet-body">
+          ${bodyHtml}
+          <p id="modal-status" class="small muted" aria-live="polite"></p>
+        </div>
+        <div class="sheet-actions">
+          <button type="button" class="btn" id="modal-cancel">Abbrechen</button>
+          ${canSave ? `<button type="button" id="modal-save" class="btn btn-primary">Speichern</button>` : ""}
+        </div>
       </div>
     </div>
   `;
-  modalRoot.querySelector(".modal-overlay").addEventListener("click", (e) => {
-    if (e.target.classList.contains("modal-overlay")) closeModal();
+  modalRoot.querySelector(".sheet-scrim").addEventListener("click", (e) => {
+    if (e.target.classList.contains("sheet-scrim")) closeModal();
   });
   document.getElementById("modal-cancel").addEventListener("click", closeModal);
+  document.getElementById("modal-close").addEventListener("click", closeModal);
+  fitSheetToViewport();
 }
 
 async function saveTexts(jobId, patch) {
   const statusEl = document.getElementById("modal-status");
   const saveBtn = document.getElementById("modal-save");
   saveBtn.disabled = true;
-  statusEl.textContent = "Re-rendering...";
+  saveBtn.textContent = "Rendert …";
+  statusEl.textContent = "Slides werden neu gerendert …";
   try {
     const res = await fetch(`/api/jobs/${jobId}/texts`, {
       method: "POST",
@@ -220,21 +259,22 @@ async function saveTexts(jobId, patch) {
       body: JSON.stringify(patch),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Unknown error");
+    if (!res.ok) throw new Error(data.error || "Unbekannter Fehler");
     closeModal();
     await refreshJobs();
   } catch (err) {
-    statusEl.textContent = "Error: " + err.message;
+    statusEl.textContent = "Fehler: " + err.message;
     saveBtn.disabled = false;
+    saveBtn.textContent = "Speichern";
   }
 }
 
 function openCoverEditor(jobId, texts) {
   modalShell(
-    "Edit Cover",
+    "Cover bearbeiten",
     `
-    <label>Flavor badge<input id="f-flavor" type="text" value="${escapeHtml(texts.flavor)}" /></label>
-    <label>Tagline<textarea id="f-tagline" rows="2">${escapeHtml(texts.tagline)}</textarea></label>
+    <div class="field"><label for="f-flavor">Badge</label><input id="f-flavor" type="text" value="${escapeHtml(texts.flavor)}" /></div>
+    <div class="field"><label for="f-tagline">Tagline</label><textarea id="f-tagline" rows="2">${escapeHtml(texts.tagline)}</textarea></div>
     `
   );
   document.getElementById("modal-save").addEventListener("click", () => {
@@ -249,14 +289,15 @@ function openGameplanEditor(jobId, texts) {
   const paragraphs = texts.gameplan.paragraphs.join("\n\n");
   const [s1, s2, s3] = texts.gameplan.steps;
   modalShell(
-    "Edit Gameplan",
+    "Gameplan bearbeiten",
     `
-    <label>Paragraphs (blank line = new paragraph)
+    <div class="field"><label for="f-paragraphs">Absätze</label>
       <textarea id="f-paragraphs" rows="8">${escapeHtml(paragraphs)}</textarea>
-    </label>
-    <label>Step 01<input id="f-step1" type="text" value="${escapeHtml(s1 || "")}" /></label>
-    <label>Step 02<input id="f-step2" type="text" value="${escapeHtml(s2 || "")}" /></label>
-    <label>Step 03<input id="f-step3" type="text" value="${escapeHtml(s3 || "")}" /></label>
+      <span class="hint">Leerzeile = neuer Absatz</span>
+    </div>
+    <div class="field"><label for="f-step1">Schritt 01</label><input id="f-step1" type="text" value="${escapeHtml(s1 || "")}" /></div>
+    <div class="field"><label for="f-step2">Schritt 02</label><input id="f-step2" type="text" value="${escapeHtml(s2 || "")}" /></div>
+    <div class="field"><label for="f-step3">Schritt 03</label><input id="f-step3" type="text" value="${escapeHtml(s3 || "")}" /></div>
     `
   );
   document.getElementById("modal-save").addEventListener("click", () => {
@@ -280,12 +321,13 @@ function openGameplanEditor(jobId, texts) {
 
 function openCaptionEditor(jobId, texts) {
   modalShell(
-    "Edit Caption",
+    "Caption bearbeiten",
     `
-    <label>Text<textarea id="f-body" rows="4">${escapeHtml(texts.caption.body)}</textarea></label>
-    <label>Hashtags (space-separated)
-      <input id="f-hashtags" type="text" value="${escapeHtml(texts.caption.hashtags.join(" "))}" />
-    </label>
+    <div class="field"><label for="f-body">Text</label><textarea id="f-body" rows="6">${escapeHtml(texts.caption.body)}</textarea></div>
+    <div class="field"><label for="f-hashtags">Hashtags</label>
+      <input id="f-hashtags" type="text" autocapitalize="off" value="${escapeHtml(texts.caption.hashtags.join(" "))}" />
+      <span class="hint">Mit Leerzeichen getrennt</span>
+    </div>
     `
   );
   document.getElementById("modal-save").addEventListener("click", () => {
@@ -299,11 +341,11 @@ function openCaptionEditor(jobId, texts) {
 }
 
 async function openEditModal(jobId, kind) {
-  modalShell("Loading...", "");
+  modalShell("Lädt …", "", { canSave: false });
   const res = await fetch(`/api/jobs/${jobId}`);
   const data = await res.json();
   if (!res.ok || !data.texts) {
-    modalShell("Error", `<p>${escapeHtml(data.error || "Texts not found")}</p>`);
+    modalShell("Fehler", `<p>${escapeHtml(data.error || "Texte nicht gefunden")}</p>`, { canSave: false });
     return;
   }
   if (kind === "cover") openCoverEditor(jobId, data.texts);
@@ -325,15 +367,12 @@ jobsList.addEventListener("click", (e) => {
   if (toggleBtn) {
     const id = toggleBtn.dataset.job;
     const card = toggleBtn.closest(".job-card");
-    if (collapsedJobs.has(id)) {
-      collapsedJobs.delete(id);
-      card.classList.remove("collapsed");
-      toggleBtn.textContent = "▾";
-    } else {
-      collapsedJobs.add(id);
-      card.classList.add("collapsed");
-      toggleBtn.textContent = "▸";
-    }
+    const collapse = !collapsedJobs.has(id);
+    if (collapse) collapsedJobs.add(id);
+    else collapsedJobs.delete(id);
+    card.classList.toggle("collapsed", collapse);
+    toggleBtn.textContent = collapse ? "▸" : "▾";
+    toggleBtn.setAttribute("aria-expanded", String(!collapse));
     saveCollapsed();
     return;
   }
