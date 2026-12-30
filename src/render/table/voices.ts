@@ -1,16 +1,25 @@
 import * as fs from "fs";
 import * as path from "path";
+import { execFileSync } from "child_process";
 import { config } from "../../config";
 import { TaskCancelled } from "../../tasks/tasks";
 import { spawnFfmpeg } from "../procs";
 import { speakable, synthesizeVoices } from "../reel";
 
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const ffmpegPath: string | null = require("ffmpeg-static");
+
 /**
  * Stimmen + Mundformen fuer das Tisch-Reel.
  *
  * Stimmen: mit TTS_ENGINE=kokoro spricht jede Figur mit eigener Kokoro-Stimme
- * (TABLE_VOICE_A / TABLE_VOICE_B, scripts/kokoro_tts.py mit "voiceList"). Andere
- * Engines (Piper, Dia, VoiceStudio) haben nur eine Stimme -> synthesizeVoices.
+ * (TABLE_VOICE_A / TABLE_VOICE_B, scripts/kokoro_tts.py mit "roles"). Das Skript liest
+ * die Stimmen in der voices-Datei (get_voices), ersetzt fehlende durch eine andere
+ * vorhandene (moeglichst anderes Geschlecht) und meldet, welche wirklich benutzt wurden.
+ * Klingen beide Figuren trotzdem gleich (nur eine Stimme in der Datei, altes Skript,
+ * Kokoro gescheitert -> Piper/Dia/VoiceStudio mit einer Stimme), wird eine Figur per
+ * ffmpeg in Tonhoehe/Klangfarbe und Tempo verschoben (differentiate), damit man die
+ * beiden immer auseinanderhalten kann.
  *
  * Mundformen (Preston-Blair-Satz wie bei Rhubarb: A-H, X):
  *  - RHUBARB_BIN gesetzt: Rhubarb Lip Sync (MIT) erkennt die Laute in der WAV,
@@ -25,6 +34,24 @@ export interface MouthCue {
   value: string;
 }
 
+/** Was beim Vertonen wirklich passiert ist (Log, tts-check) */
+export interface DialogueVoiceInfo {
+  engine: "kokoro" | "fallback";
+  /** Stimmen in der Kokoro-voices-Datei (leer = unbekannt) */
+  available: string[];
+  /** tatsaechlich benutzte Kokoro-Stimmen je Figur (null = unbekannt/kein Kokoro) */
+  used: { A: string | null; B: string | null };
+  /** Figur, deren Stimme per ffmpeg verschoben wurde (sonst null) */
+  shifted: "A" | "B" | null;
+  warnings: string[];
+}
+
+/** letzte Info (fuer Log/Diagnose) */
+export let lastDialogueVoices: DialogueVoiceInfo | null = null;
+
+/** Geschlecht aus dem Kokoro-Namen: af_/bf_/... = weiblich, am_/bm_/... = maennlich */
+export const voiceGender = (v: string | null | undefined): "f" | "m" | null => (v && /^[a-z][fm]_/.test(v) ? (v[1] as "f" | "m") : null);
+
 export async function synthesizeDialogue(
   lines: { text: string; who: "A" | "B" }[],
   dir: string,
@@ -32,34 +59,87 @@ export async function synthesizeDialogue(
   report: (step: string, p?: number) => void = () => undefined
 ): Promise<Voice[]> {
   const texts = lines.map((l) => speakable(l.text));
+  const who = lines.map((l) => l.who);
+  let voices: Voice[] | null = null;
+  let info: DialogueVoiceInfo = { engine: "fallback", available: [], used: { A: null, B: null }, shifted: null, warnings: [] };
   if (config.ttsEngine === "kokoro") {
     try {
-      return await kokoroTwoVoices(texts, lines.map((l) => (l.who === "A" ? config.tableVoiceA : config.tableVoiceB)), dir, prefix, report);
+      const r = await kokoroTwoVoices(texts, who, dir, prefix, report);
+      voices = r.voices;
+      info = r.info;
     } catch (err) {
       if (err instanceof TaskCancelled) throw err;
-      console.warn(`[table] Kokoro mit zwei Stimmen fehlgeschlagen, nutze Standard-TTS: ${err instanceof Error ? err.message : err}`);
+      info.warnings.push(`Kokoro mit zwei Stimmen fehlgeschlagen, Standard-TTS (eine Stimme): ${err instanceof Error ? err.message : err}`);
     }
   }
-  return synthesizeVoices(texts, dir, prefix, report);
+  if (!voices) {
+    voices = await synthesizeVoices(texts, dir, prefix, report);
+    info.engine = "fallback";
+  }
+  // Beide Figuren gleich? -> eine Figur hoerbar anders machen
+  const same = info.engine === "fallback" || !info.used.A || !info.used.B || info.used.A === info.used.B;
+  if (same && voices.some(Boolean)) {
+    // weibliche Einheitsstimme: B (der Erklaerer) tiefer; sonst A (die Neugierige) heller
+    const target: "A" | "B" = voiceGender(info.used.B ?? info.used.A) === "f" ? "B" : "A";
+    info.shifted = target;
+    info.warnings.push(
+      `Beide Figuren haetten dieselbe Stimme (${info.engine === "kokoro" ? info.used.A ?? "?" : `Engine ${config.ttsEngine}, Fallback`}) -> Figur ${target} wird per ffmpeg ${target === "A" ? "heller/schneller" : "tiefer/langsamer"} gemacht. Abhilfe: SERVER_TODO.md, Kokoro-Stimmen (voices-v1.0.bin) installieren`
+    );
+    for (let i = 0; i < voices.length; i++) {
+      const v = voices[i];
+      if (v && who[i] === target) voices[i] = await differentiate(v, target === "A" ? "up" : "down");
+    }
+  }
+  lastDialogueVoices = info;
+  info.warnings.forEach((w) => console.warn(`[table] ${w}`));
+  console.log(
+    `[table] Stimmen: engine=${info.engine === "kokoro" ? "kokoro" : `${config.ttsEngine} (Fallback, eine Stimme)`} A=${info.used.A ?? "-"} B=${info.used.B ?? "-"}${info.shifted ? `, Figur ${info.shifted} per ffmpeg verschoben` : ""}`
+  );
+  return voices;
 }
+
+/** Zeilen fuer Kokoro (stdout von kokoro_tts.py) auswerten */
+function parseKokoroLines(out: string): { available: string[] | null; roles: Record<string, string> | null; warnings: string[] } {
+  let available: string[] | null = null;
+  let roles: Record<string, string> | null = null;
+  const warnings: string[] = [];
+  for (const line of out.split(/\r?\n/)) {
+    if (line.startsWith("VOICES ")) available = line.slice(7).split(",").map((s) => s.trim()).filter(Boolean);
+    else if (line.startsWith("ROLES ")) {
+      try {
+        roles = JSON.parse(line.slice(6));
+      } catch {
+        /* ignorieren */
+      }
+    } else if (line.startsWith("WARN ")) warnings.push(line.slice(5));
+  }
+  return { available, roles, warnings };
+}
+
+let loggedVoices = "";
 
 async function kokoroTwoVoices(
   texts: string[],
-  voiceList: string[],
+  who: ("A" | "B")[],
   dir: string,
   prefix: string,
   report: (step: string, p?: number) => void
-): Promise<Voice[]> {
+): Promise<{ voices: Voice[]; info: DialogueVoiceInfo }> {
   const jobFile = path.join(dir, `${prefix}kokoro-job.json`);
+  const roles = { A: config.tableVoiceA, B: config.tableVoiceB };
+  const voiceList = who.map((w) => roles[w]);
   fs.writeFileSync(
     jobFile,
-    JSON.stringify({ texts, outDir: dir, prefix, model: config.kokoroModel, voices: config.kokoroVoices, voice: config.kokoroVoice, voiceList, speed: config.kokoroSpeed * config.tableSpeed })
+    // voiceList fuer aeltere Skripte; neue nutzen roles/roleList (fehlende Stimmen ersetzen, zwei verschiedene)
+    JSON.stringify({ texts, outDir: dir, prefix, model: config.kokoroModel, voices: config.kokoroVoices, voice: config.kokoroVoice, voiceList, roles, roleList: who, speed: config.kokoroSpeed * config.tableSpeed })
   );
   const script = path.join(__dirname, "..", "..", "..", "scripts", "kokoro_tts.py");
   report(`Sprachaufnahme (Kokoro, 2 Stimmen) 0/${texts.length}`, 0);
   const { proc, done } = spawnFfmpeg(config.kokoroPython, [script, jobFile]);
   let n = 0;
+  let stdout = "";
   proc.stdout?.on("data", (d) => {
+    stdout += String(d);
     n += (String(d).match(/^OK \d+/gm) ?? []).length;
     try {
       report(`Sprachaufnahme (Kokoro, 2 Stimmen) ${n}/${texts.length}`, (n / texts.length) * 0.08);
@@ -81,7 +161,58 @@ async function kokoroTwoVoices(
     return w ? { file, seconds: w.samples.length / w.rate } : null;
   });
   if (!out.some(Boolean)) throw new Error("Kokoro hat keine Audiodateien erzeugt");
-  return out;
+  const p = parseKokoroLines(stdout);
+  const info: DialogueVoiceInfo = { engine: "kokoro", available: p.available ?? [], used: { A: null, B: null }, shifted: null, warnings: p.warnings };
+  if (p.available && p.available.join(",") !== loggedVoices) {
+    loggedVoices = p.available.join(",");
+    console.log(`[table] Kokoro-Stimmen in ${config.kokoroVoices} (${p.available.length}): ${p.available.join(", ")}`);
+  }
+  if (p.roles) info.used = { A: p.roles.A ?? null, B: p.roles.B ?? null };
+  else info.warnings.push("scripts/kokoro_tts.py ist veraltet (meldet keine benutzten Stimmen) - ob A und B verschieden klingen, ist unklar");
+  return { voices: out, info };
+}
+
+// --- Stimme verschieben (wenn beide Figuren dieselbe Stimme haben) ---------------
+
+let rubberband: boolean | null = null;
+function hasRubberband(): boolean {
+  if (rubberband == null) {
+    try {
+      rubberband = /\brubberband\b/.test(execFileSync(ffmpegPath!, ["-hide_banner", "-filters"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+    } catch {
+      rubberband = false;
+    }
+  }
+  return rubberband;
+}
+
+/** ffmpeg-Filter fuer eine hoerbar andere Stimme: Tonhoehe + Klangfarbe (Formanten) und Tempo */
+export function shiftFilter(dir: "up" | "down", rate: number): string {
+  // up: ~+4 Halbtoene, 6 % schneller (wirkt juenger/aufgeregter); down: ~-3 Halbtoene, 3 % langsamer
+  const pitch = dir === "up" ? 1.25 : 0.84, tempo = dir === "up" ? 1.06 : 0.97;
+  if (hasRubberband()) return `rubberband=pitch=${pitch}:tempo=${tempo}:formant=shifted`;
+  // ohne librubberband: Abtastrate umdeuten (Tonhoehe + Formanten), Tempo mit atempo zurechtruecken
+  return `asetrate=${Math.round(rate * pitch)},aresample=${rate},atempo=${(tempo / pitch).toFixed(4)}`;
+}
+
+/** Sprachdatei in Tonhoehe/Tempo verschieben (16-bit-PCM-WAV, gleiche Abtastrate); bei Fehler unveraendert */
+async function differentiate(v: { file: string; seconds: number }, dir: "up" | "down"): Promise<Voice> {
+  if (!ffmpegPath) return v;
+  const w = readWav(v.file);
+  if (!w) return v;
+  const tmp = v.file.replace(/\.wav$/i, "-shift.wav");
+  try {
+    const { done } = spawnFfmpeg(ffmpegPath, ["-y", "-i", v.file, "-af", shiftFilter(dir, w.rate), "-ac", "1", "-c:a", "pcm_s16le", tmp]);
+    await done;
+    fs.renameSync(tmp, v.file);
+    const n = readWav(v.file);
+    return n ? { file: v.file, seconds: n.samples.length / n.rate } : v;
+  } catch (err) {
+    if (err instanceof TaskCancelled) throw err;
+    console.warn(`[table] Stimme verschieben fehlgeschlagen (${path.basename(v.file)}): ${err instanceof Error ? err.message : err}`);
+    fs.rmSync(tmp, { force: true });
+    return v;
+  }
 }
 
 // --- WAV lesen (PCM 16 bit oder float 32, mono oder Kanal 1) ------------------
