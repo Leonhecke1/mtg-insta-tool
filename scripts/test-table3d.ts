@@ -142,7 +142,7 @@ const PAGE_CHECK = `(() => {
 function probe(file: string): { v: number; a: number } {
   const last = (map: string) => {
     const r = spawnSync(ffmpegPath as unknown as string, ["-hide_banner", "-i", file, "-map", map, "-f", "null", "-"], { encoding: "utf8" });
-    const m = [...String(r.stderr).matchAll(/time=(d+):(d+):([d.]+)/g)].pop();
+    const m = [...String(r.stderr).matchAll(/time=(\d+):(\d+):([\d.]+)/g)].pop();
     return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : NaN;
   };
   return { v: last("0:v"), a: last("0:a") };
@@ -222,7 +222,7 @@ async function runCase(spec: string): Promise<{ spec: string; issues: Issue[]; t
     });
     const pr = probe(video);
     console.log(`  Video: ${video} (${((Date.now() - tv) / 1000).toFixed(0)} s, ${r.msPerFrame.toFixed(0)} ms/Bild), Bild ${pr.v.toFixed(2)} s, Ton ${pr.a.toFixed(2)} s, Soll ${p.total.toFixed(2)} s`);
-    if (Math.abs(pr.v - pr.a) > 0.15 || Math.abs(pr.v - p.total) > 0.2) issues.push({ kind: "avDesync", msg: `Bild ${pr.v.toFixed(2)} s / Ton ${pr.a.toFixed(2)} s / Soll ${p.total.toFixed(2)} s` });
+    if (!(Math.abs(pr.v - pr.a) <= 0.15 && Math.abs(pr.v - p.total) <= 0.2)) issues.push({ kind: "avDesync", msg: `Bild ${pr.v.toFixed(2)} s / Ton ${pr.a.toFixed(2)} s / Soll ${p.total.toFixed(2)} s` });
   }
 
   // gleichartige Funde zusammenfassen
