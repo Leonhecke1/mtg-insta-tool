@@ -74,14 +74,22 @@ export async function buildCards(scene, ctx) {
   // Kartenplaetze auf der Matte
   const fin = new Set(SPEC.finCards || []);
   const nb = n - fin.size;
-  const gap = nb <= 3 ? 0.74 : nb === 4 ? 0.64 : 0.54;
-  const rowZ = fin.size ? -0.38 : -0.2;
+  const two = nb >= 5;
+  const gap = two ? 0.72 : nb <= 3 ? 0.74 : 0.64;
+  const rowZ = two ? -0.56 : fin.size ? -0.38 : -0.2;
+  const backN = two ? Math.ceil(nb / 2) : nb;
+  const frontM = nb - backN + (fin.size ? 1 : 0);
   let bi = 0;
   const slots = SPEC.cards.map((_, i) => {
-    if (fin.has(i)) return new THREE.Vector3(0.04, 0.014, 0.3);
+    // zwei Reihen: Finisher quer rechts in der vorderen Reihe (weiter vorn laege er unter der Sprechblase)
+    if (fin.has(i)) return two ? new THREE.Vector3(((frontM - 1) / 2) * gap + 0.02, 0.014, rowZ + 0.98) : new THREE.Vector3(0.04, 0.014, 0.3);
     const k = bi++;
-    return new THREE.Vector3((k - (nb - 1) / 2) * gap, 0.006 + i * 0.0005, rowZ + (k % 2) * 0.03);
+    if (k < backN) return new THREE.Vector3((k - (backN - 1) / 2) * gap, 0.006 + i * 0.0005, rowZ + (k % 2) * 0.03);
+    const j = k - backN;
+    return new THREE.Vector3((j - (frontM - 1) / 2) * gap - (fin.size ? 0.06 : 0), 0.006 + i * 0.0005, rowZ + 0.98 + (j % 2) * 0.03);
   });
+  // Stapel bei zwei Reihen weiter nach rechts (sonst stoesst er an die aeussere Karte der hinteren Reihe)
+  const deckPos = two ? new THREE.Vector3(1.4, 0, -0.86) : DECK_POS.clone();
   const slotYaw = SPEC.cards.map((_, i) => (fin.has(i) ? Math.PI / 2 + 0.05 : (hash(i * 5.3) - 0.5) * 0.12));
   const FLAT = (yaw) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, yaw, "XYZ"));
 
@@ -93,7 +101,27 @@ export async function buildCards(scene, ctx) {
     const g = cv.getContext("2d");
     const plain = () => {
       if (img) g.drawImage(img, 0, 0);
-      else { g.fillStyle = "#2a2238"; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = "#fff"; g.font = "bold 40px sans-serif"; g.textAlign = "center"; g.fillText(SPEC.cards[i].name, cv.width / 2, cv.height / 2); }
+      else {
+        g.fillStyle = "#2a2238"; g.fillRect(0, 0, cv.width, cv.height);
+        g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
+        // Name gemessen: in Zeilen umbrechen (max. 3) und die Schrift verkleinern, bis alles in 84 % der Breite passt
+        const maxW = cv.width * 0.84, words = String(SPEC.cards[i].name || "").split(/\s+/);
+        let size = 44, lines = [];
+        for (; size >= 16; size -= 2) {
+          g.font = "bold " + size + "px sans-serif";
+          lines = [];
+          let cur = "";
+          for (const w of words) {
+            const tryL = cur ? cur + " " + w : w;
+            if (g.measureText(tryL).width <= maxW || !cur) cur = tryL;
+            else { lines.push(cur); cur = w; }
+          }
+          if (cur) lines.push(cur);
+          if (lines.length <= 3 && lines.every((l) => g.measureText(l).width <= maxW)) break;
+        }
+        const lh = size * 1.2;
+        lines.forEach((l, k) => g.fillText(l, cv.width / 2, cv.height / 2 + (k - (lines.length - 1) / 2) * lh, maxW));
+      }
     };
     plain();
     const tex = new THREE.CanvasTexture(cv);
@@ -116,7 +144,7 @@ export async function buildCards(scene, ctx) {
   stack.position.y = 0.03;
   stack.castShadow = stack.receiveShadow = true;
   deck.add(stack);
-  deck.position.copy(DECK_POS);
+  deck.position.copy(deckPos);
   deck.rotation.y = -0.25;
   scene.add(deck);
 
@@ -133,6 +161,12 @@ export async function buildCards(scene, ctx) {
   const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), new THREE.MeshBasicMaterial({ map: bdTex, transparent: true, depthWrite: false, opacity: 0 }));
   backdrop.renderOrder = 50; // nach Augen-Overlays der Figuren zeichnen (die sonst durchscheinen)
   scene.add(backdrop);
+  // Schuerze unter der Karte, naeher an der Kamera: deckt die Tischvorderkante ab, die vor dem Vorhang liegt
+  // (Oberkante liegt auf dem Sehstrahl knapp unter der Kartenunterkante, die Karte bleibt frei)
+  const skirt = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshBasicMaterial({ color: "#0a0612", transparent: true, depthWrite: false, opacity: 0 }));
+  skirt.geometry.translate(0, -1.5, 0);
+  skirt.renderOrder = 50;
+  scene.add(skirt);
   /** 0..1: wie stark gerade eine Karten-Nahaufnahme (ganze Karte / Stop) laeuft - folgt den Kamera-Blenden */
   function closeW(t) {
     let v = 0, card = null;
@@ -145,7 +179,7 @@ export async function buildCards(scene, ctx) {
     });
     return [v, card];
   }
-  const deckTop = DECK_POS.clone().setY(0.065);
+  const deckTop = deckPos.clone().setY(0.065);
 
   // Textzeilen je Karte (OCR-Rechtecke aus detailKit.cardInfo, in Kartenbruchteilen)
   for (const c of cards) {
@@ -163,10 +197,12 @@ export async function buildCards(scene, ctx) {
       if (l.pop !== i) continue;
       const prev = L[k - 1], next = L[k + 1];
       const prevOther = prev && prev.pop != null && prev.pop !== i;
-      const a = l.start + (prevOther ? 0.3 : SPEC.POP3.LIFT_AT);
-      const up = easeInOut((t - a) / SPEC.POP3.LIFT_DUR);
+      const a = l.start + (prevOther ? -0.25 : SPEC.POP3.LIFT_AT);
+      const up = easeInOut((t - a) / (prevOther ? 0.85 : SPEC.POP3.LIFT_DUR));
       const end = l.start + l.dur;
-      const down = next && next.pop === i ? 0 : easeInOut((t - (end - 0.12)) / SPEC.POP3.RETURN);
+      // folgt direkt eine andere Karte: frueher absenken, damit sich alte und neue Karte nicht stapeln
+      const nextOther = next && next.pop != null && next.pop !== i;
+      const down = next && next.pop === i ? 0 : easeInOut((t - (end - (nextOther ? 0.55 : 0.12))) / SPEC.POP3.RETURN);
       w = Math.max(w, up * (1 - down));
     }
     return w;
@@ -333,10 +369,19 @@ export async function buildCards(scene, ctx) {
     }
     const [bw, bc] = closeW(t);
     backdrop.visible = bw > 0.01 && bc != null;
+    skirt.visible = backdrop.visible && !!ctx.camPos;
     if (backdrop.visible) {
       const h = holdPos(t, bc);
       backdrop.position.set(h.x, h.y, h.z - 0.35);
       backdrop.material.opacity = bw;
+      if (ctx.camPos) {
+        const cp = ctx.camPos(t);
+        const edge = h.clone().add(new THREE.Vector3(0, -CARD_H / 2 - 0.05, 0));
+        const m = cp.clone().lerp(edge, 0.3);
+        skirt.position.copy(m);
+        skirt.rotation.set(0, Math.atan2(cp.x - m.x, cp.z - m.z), 0);
+        skirt.material.opacity = 0.97 * bw;
+      }
     }
   }
 
@@ -363,6 +408,6 @@ export async function buildCards(scene, ctx) {
     cardPos: (i, t) => cardState(i, t).pos,
     holdPos,
     textTarget,
-    deckPos: DECK_POS.clone(),
+    deckPos: deckPos.clone(),
   };
 }

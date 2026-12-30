@@ -753,7 +753,7 @@ function buildProps(scene) {
   handle.position.set(0.1, 0.0, 0);
   handle.rotation.z = -Math.PI * 0.65;
   mug.add(handle);
-  mug.position.set(0.52, 0.095, 2.0);
+  mug.position.set(0.52, 0.095, 1.72);
   mug.rotation.y = -0.5;
   scene.add(mug);
   // ein paar Glas-Zaehlsteine vorn links (ein Mesh, Farben je Vertex)
