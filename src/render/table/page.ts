@@ -131,7 +131,8 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
       ${["W", "U", "B", "R", "G"].map((c, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5; return `<circle cx="${895 + Math.cos(a) * 70}" cy="${295 + Math.sin(a) * 70}" r="30" fill="${MANA_CIRCLE_COLORS[c as ColorCode]}" stroke="#20182e" stroke-width="5"/>`; }).join("")}
     </g>
     <rect x="-420" y="560" width="1920" height="480" fill="#1f1830" opacity=".35"/>
-    <rect x="-420" y="-820" width="1920" height="1920" fill="url(#lamp)"/>
+    <rect id="lampglow" x="-420" y="-820" width="1920" height="1920" fill="url(#lamp)"/>
+    <g id="dust"></g>
     <g id="chrA" transform="translate(${POS.A.x},${POS.A.y})"><g class="lean">${characterA()}</g></g>
     <g id="chrB" transform="translate(${POS.B.x},${POS.B.y})"><g class="lean">${characterB()}</g></g>
     <ellipse cx="540" cy="1050" rx="760" ry="40" fill="#000" opacity=".35" filter="url(#soft)"/>
@@ -231,8 +232,11 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
 
   /** Handziele (Szene) einer Figur zur Zeit t: [innen, aussen] */
   function handTargets(who, t) {
-    const X = POS[who].x, inw = who === "A" ? 1 : -1;
-    const restIn = { x: X + inw * 78, y: 1112 }, restOut = { x: X - inw * 92, y: 1104 };
+    const X = POS[who].x, inw = who === "A" ? 1 : -1, ph = who === "A" ? 0 : 2.4;
+    // Ruhehaltung lebt: Haende driften leicht, ab und zu ein kleines Verlagern
+    const shift = idleNoise(t * .21 + ph) * 10;
+    const restIn = { x: X + inw * 78 + Math.sin(t * .7 + ph) * 4 + shift, y: 1112 + Math.sin(t * 1.1 + ph) * 3 };
+    const restOut = { x: X - inw * 92 + Math.sin(t * .6 + ph + 1) * 4 + shift, y: 1104 + Math.sin(t * .9 + ph + 2) * 3 };
     const i = lineAt(t), l = LINES[i], lt = t - l.start;
     let gin = null, gout = null, w = 0;
     // B spielt die Karten aus: Hand geht zum Stapel, waehrend sie fliegen
@@ -245,36 +249,74 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
       }
     }
     if (l.who === who && l.gesture) {
-      w = clamp(lt / 0.32) * clamp((l.dur - lt) / 0.32);
+      // weich rein (0,45 s) und raus (0,4 s), Arm folgt mit leichter Verzoegerung (smooth in charFrame)
+      w = easeInOut(clamp(lt / 0.45)) * easeInOut(clamp((l.dur - lt) / 0.4));
       const g = l.gesture, wob = Math.sin(t * 5.3) * 8;
       if (g === "wait") { gin = { x: X + inw * 190, y: 770 + Math.sin(lt * 14) * 10 * clamp(1.2 - lt) }; }
       else if (g === "point") { gin = { x: X + inw * 178, y: 790 + wob }; }
       else if (g === "tap") { const gi = l.glow && l.glow.length ? l.glow[0] : null; const sl = gi != null ? SLOTS[gi] : { x: 540, y: 1222 }; gin = { x: sl.x - inw * 30, y: sl.y + 30 - Math.abs(Math.sin(lt * 6.5)) * 26 }; }
-      else if (g === "think") { gin = { x: X + inw * 26, y: 885 }; }
+      // Hand ans Kinn, von der Innenseite (kreuzt das Gesicht nicht), Finger tippen leicht
+      else if (g === "think") { gin = { x: X + inw * 52, y: 852 + Math.sin(lt * 7) * 3 }; }
       else if (g === "cheer") { const b = Math.sin(lt * 10) * 12; gin = { x: X + inw * 185, y: 615 + b }; gout = { x: X - inw * 185, y: 615 - b }; }
       else if (g === "ask") { gin = { x: X + inw * 165, y: 975 + wob }; gout = { x: X - inw * 150, y: 975 - wob }; }
       else if (g === "present") { gin = { x: X + inw * 215, y: 965 + wob }; }
     }
-    const mix = (r, g) => (g ? { x: lerp(r.x, g.x, easeOut(w)), y: lerp(r.y, g.y, easeOut(w)) } : r);
+    const mix = (r, g) => (g ? { x: lerp(r.x, g.x, w), y: lerp(r.y, g.y, w) } : r);
     return [mix(restIn, gin), mix(restOut, gout)];
   }
 
+  /** Handhaltung je Hand: "point" (Zeigefinger), "open" (gespreizt), "rest" (locker) */
+  function handPoses(who, t) {
+    const i = lineAt(t), l = LINES[i], lt = t - l.start;
+    if (l.who !== who || !l.gesture || lt < .15 || lt > l.dur - .2) return ["rest", "rest"];
+    const g = l.gesture;
+    if (g === "point" || g === "tap") return ["point", "rest"];
+    if (g === "wait" || g === "present") return ["open", "rest"];
+    if (g === "cheer" || g === "ask") return ["open", "open"];
+    return ["rest", "rest"];
+  }
+
+  /** weiches Rauschen (Summe von Sinus), -1..1 */
+  const idleNoise = (x) => (Math.sin(x * 2.1) * .5 + Math.sin(x * 3.7 + 1.3) * .3 + Math.sin(x * 5.9 + 2.1) * .2);
+
   function leanAt(who, t) {
     const inw = who === "A" ? 1 : -1;
-    return speakingAt(who, t) * 3 * inw - popW(t) * 1.5 * inw;
+    // gelegentliches Verlagern des Gewichts, damit in Pausen nichts einfriert
+    return speakingAt(who, t) * 3 * inw - popW(t) * 1.5 * inw + idleNoise(t * .17 + (who === "A" ? 0 : 5)) * 1.3;
   }
 
   const armsEl = document.getElementById("arms");
-  function armSvg(who, S, T, cx) {
+  const f1 = (v) => v.toFixed(1);
+  const circ = (x, y, r, fill, sw) => '<circle cx="' + f1(x) + '" cy="' + f1(y) + '" r="' + r + '" fill="' + fill + '" stroke="' + OUT + '" stroke-width="' + sw + '"/>';
+  /** Hand mit Daumen und Fingern; pose: rest (locker gekruemmt), open (gespreizt), point (Zeigefinger) */
+  function handSvg(H, ang, side, pose, skin) {
+    let s = "";
+    const at = (a, dist) => ({ x: H.x + Math.cos(a) * dist, y: H.y + Math.sin(a) * dist });
+    // Finger zuerst (die Handflaeche liegt darueber, nur die Fingerkuppen schauen raus)
+    if (pose === "point") {
+      const tip = at(ang, 50);
+      s += '<path d="M' + f1(H.x) + "," + f1(H.y) + " L" + f1(tip.x) + "," + f1(tip.y) + '" stroke="' + OUT + '" stroke-width="22" stroke-linecap="round"/>' +
+        '<path d="M' + f1(H.x) + "," + f1(H.y) + " L" + f1(tip.x) + "," + f1(tip.y) + '" stroke="' + skin + '" stroke-width="12" stroke-linecap="round"/>';
+      [-0.45, -0.05].forEach((o) => { const c = at(ang + side * (o - .5), 24); s += circ(c.x, c.y, 10, skin, 5); });
+    } else {
+      const spread = pose === "open" ? .42 : .3, dist = pose === "open" ? 32 : 26, r = pose === "open" ? 11 : 10;
+      [-1, 0, 1].forEach((k) => { const c = at(ang + k * spread, dist); s += circ(c.x, c.y, r, skin, 5); });
+    }
+    const th = at(ang + side * (pose === "open" ? 1.45 : 1.15), pose === "open" ? 29 : 25);
+    s += circ(th.x, th.y, 11, skin, 5);
+    s += '<ellipse cx="' + f1(H.x) + '" cy="' + f1(H.y) + '" rx="29" ry="26" transform="rotate(' + f1(ang * 180 / Math.PI) + " " + f1(H.x) + " " + f1(H.y) + ')" fill="' + skin + '" stroke="' + OUT + '" stroke-width="6"/>';
+    return s;
+  }
+  function armSvg(who, S, T, cx, pose) {
     const p = PAL[who], r = ik(S, T, 128, 138, cx), E = r.E, H = r.T;
-    const d = "M" + S.x.toFixed(1) + "," + S.y.toFixed(1) + " L" + E.x.toFixed(1) + "," + E.y.toFixed(1) + " L" + H.x.toFixed(1) + "," + H.y.toFixed(1);
-    const ang = Math.atan2(H.y - E.y, H.x - E.x), cx2 = H.x - Math.cos(ang) * 26, cy2 = H.y - Math.sin(ang) * 26;
-    const thumbA = ang + (H.x < cx ? 1 : -1) * 1.2;
+    const ang = Math.atan2(H.y - E.y, H.x - E.x);
+    // Unterarm endet am Handgelenk (Manschette), die Hand sitzt davor
+    const W = { x: H.x - Math.cos(ang) * 24, y: H.y - Math.sin(ang) * 24 };
+    const d = "M" + f1(S.x) + "," + f1(S.y) + " L" + f1(E.x) + "," + f1(E.y) + " L" + f1(W.x) + "," + f1(W.y);
+    const side = H.x < cx ? 1 : -1;
     return '<path d="' + d + '" fill="none" stroke="' + OUT + '" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>' +
       '<path d="' + d + '" fill="none" stroke="' + p.shirt + '" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '<circle cx="' + cx2.toFixed(1) + '" cy="' + cy2.toFixed(1) + '" r="25" fill="' + p.shirtDark + '" stroke="' + OUT + '" stroke-width="5"/>' +
-      '<circle cx="' + (H.x + Math.cos(thumbA) * 26).toFixed(1) + '" cy="' + (H.y + Math.sin(thumbA) * 26).toFixed(1) + '" r="12" fill="' + p.skin + '" stroke="' + OUT + '" stroke-width="5"/>' +
-      '<circle cx="' + H.x.toFixed(1) + '" cy="' + H.y.toFixed(1) + '" r="30" fill="' + p.skin + '" stroke="' + OUT + '" stroke-width="6"/>';
+      circ(W.x, W.y, 24, p.shirtDark, 5) + handSvg(H, ang, side, pose, p.skin);
   }
 
   // --- Figur ---
@@ -310,8 +352,12 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
     const other = who === "A" ? "B" : "A";
     const listen = speakingAt(other, t);
     const nod = listen ? Math.max(0, Math.sin(t * 4.2 + (who === "A" ? 0 : 2))) * Math.max(0, Math.sin(t * 0.9)) : 0;
-    const rot = spk ? Math.sin(t * 3.1) * 2.6 + Math.sin(t * 7.3) * 1.1 + inw * 2 : inw * 1.5 + Math.sin(t * 0.8) * 1.2;
-    const hy = breath * 2.5 + nod * 9 - open * 3 + g.gy * 6;
+    // Betonung: Kopf nickt mit den offenen Silben mit (geglaettete Mundoeffnung), kurzer Ruck bei neuen Silben
+    const openS = spk ? smooth((x) => OPEN[mouthAt(who, x)] || 0, t, .22, 5) : 0;
+    const accent = spk ? open - openS : 0;
+    const idleTilt = idleNoise(t * .13 + (who === "A" ? 3 : 7)) * 2.2;
+    const rot = (spk ? Math.sin(t * 2.3) * 1.8 + accent * 3 + inw * 2 : inw * 1.5 + Math.sin(t * 0.8) * 1.2) + idleTilt;
+    const hy = breath * 2.5 + nod * 9 + openS * 6 - accent * 3 + g.gy * 6;
     el.querySelector(".head").setAttribute("transform", "rotate(" + rot.toFixed(2) + " 0 -30) translate(" + (g.turn * 6).toFixed(1) + "," + hy.toFixed(1) + ")");
     el.querySelector(".feat").setAttribute("transform", "translate(" + (g.turn * 16).toFixed(1) + "," + (g.gy * 6).toFixed(1) + ")");
     const fh = el.querySelector(".fronthair");
@@ -334,8 +380,10 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
     // Schultern (mit dem Oberkoerper gedreht) -> Arme
     const rad = lean * Math.PI / 180, sw = who === "A" ? 122 : 136;
     const sh = (sx) => { const lx = sx, ly = 70 - 300; return { x: X + lx * Math.cos(rad) - ly * Math.sin(rad), y: Y + 300 + lx * Math.sin(rad) + ly * Math.cos(rad) + breath * 1.6 }; };
-    const [tin, tout] = [0, 1].map((k) => ({ x: smooth((x) => handTargets(who, x)[k].x, t, .12, 4), y: smooth((x) => handTargets(who, x)[k].y, t, .12, 4) }));
-    return armSvg(who, sh(inw * sw), tin, X) + armSvg(who, sh(-inw * sw), tout, X);
+    // Hand folgt dem Ziel mit leichter Verzoegerung (Nachschwingen statt Robotergriff)
+    const [tin, tout] = [0, 1].map((k) => ({ x: smooth((x) => handTargets(who, x)[k].x, t, .2, 5), y: smooth((x) => handTargets(who, x)[k].y, t, .2, 5) }));
+    const poses = handPoses(who, t);
+    return armSvg(who, sh(inw * sw), tin, X, poses[0]) + armSvg(who, sh(-inw * sw), tout, X, poses[1]);
   }
 
   // --- Karten auf dem Tisch ---
@@ -352,7 +400,8 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
       const r = lerp(-25, sl.r, e), sc = lerp(1.2, 1, e) * (p >= 1 ? 1 + .06 * Math.exp(-(t - pl.at) * 12) : 1);
       const glowOn = l.glow && l.glow.includes(k) && l.pop == null;
       const lift = glowOn ? clamp(lt / .2) * clamp((l.dur - lt) / .2) : 0;
-      const popped = l.pop === k ? clamp((lt - .05) / .15) * clamp((l.dur - lt) / .2) : 0;
+      // Karte "hebt ab" (sie fliegt gross nach oben) und liegt wieder da, wenn sie zurueckgeflogen ist
+      const popped = l.pop === k ? clamp((lt - .05) / .12) * clamp((l.dur - lt) / .08) : 0;
       el.setAttribute("opacity", String(1 - popped * .85));
       el.setAttribute("transform", "translate(" + x.toFixed(1) + "," + (y - lift * 14).toFixed(1) + ") rotate(" + r.toFixed(2) + ") scale(" + (sc * (1 + lift * .14)).toFixed(3) + ")");
       el.querySelector(".glow").setAttribute("opacity", String(lift));
@@ -437,7 +486,11 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
     // Aufprall beim Ergebnis
     LINES.forEach((l) => { if (l.head === "result") { const d = t - l.start - .35; if (d > 0 && d < .5) { const a = 22 * Math.exp(-d * 9); sx += Math.sin(d * 95) * a; sy += Math.cos(d * 77) * a * .7; } } });
     // Hook: kurzer Push-in
-    const punch = 1 + .05 * (1 - easeOut(clamp(t / .5)));
+    let punch = 1 + .05 * (1 - easeOut(clamp(t / .5)));
+    // Schluesselmomente: langsamer Push-in beim Ergebnis und bei der Schlussfrage
+    const l = LINES[i], lt = t - l.start;
+    if (l.head === "result") punch *= 1 + .035 * easeInOut(clamp((lt - .3) / 1.2));
+    if (i === LINES.length - 1) punch *= 1 + .03 * easeInOut(clamp(lt / Math.max(1, l.dur)));
     return { s: s * punch, sx, sy };
   }
   function camPoint(x, y, t) { const c = camState(t); return { x: 540 + (x - 540) * c.s + c.sx, y: 1500 + (y - 1500) * c.s + c.sy }; }
@@ -452,11 +505,30 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
     popSecs.forEach((sec) => {
       const l = LINES[+sec.dataset.line], lt = t - l.start;
       if (lt < 0 || lt > l.dur) { sec.style.opacity = "0"; return; }
-      sec.style.opacity = String(clamp((l.dur - lt) / .22));
+      // Karte kommt vom Tisch hoch und fliegt am Ende dorthin zurueck (statt ein-/auszublenden)
+      const sl = SLOTS[+sec.dataset.card], sp = camPoint(sl.x, sl.y, t);
+      const qIn = 1 - easeOut(clamp(lt / .32)), qOut = easeInOut(clamp((lt - (l.dur - .4)) / .4));
+      const q = Math.max(qIn, qOut);
+      sec.style.transformOrigin = "540px 800px";
+      sec.style.transform = "translate(" + f1((sp.x - 540) * q) + "px," + f1((sp.y - 682) * q) + "px) scale(" + (1 - .84 * q).toFixed(3) + ") rotate(" + f1(sl.r * q) + "deg)";
+      sec.style.opacity = String(1 - Math.pow(qOut, 4));
       pieceFrame(sec, lt, l.dur);
     });
+    ambientFrame(t);
     subFrame(t);
   };
+
+  // --- Stimmung: Lampe flackert kaum merklich, Staub schwebt im Lichtkegel ---
+  const lampEl = document.getElementById("lampglow"), dustEl = document.getElementById("dust");
+  const DUST = Array.from({ length: 16 }, (_, k) => ({ x: 200 + hsh(k) * 680, y0: hsh(k + 50) * 520, sp: 9 + hsh(k + 9) * 14, r: 2 + hsh(k + 3) * 2.6, ph: hsh(k + 7) * 6 }));
+  function ambientFrame(t) {
+    lampEl.setAttribute("opacity", (.93 + .05 * Math.sin(t * 1.7) + .02 * Math.sin(t * 11.3) * Math.sin(t * 2.9)).toFixed(3));
+    dustEl.innerHTML = DUST.map((d) => {
+      const y = 1000 - ((d.y0 + t * d.sp) % 520), x = d.x + Math.sin(t * .4 + d.ph) * 24;
+      const a = Math.sin(Math.PI * ((1000 - y) / 520)) * .5;
+      return '<circle cx="' + f1(x) + '" cy="' + f1(y) + '" r="' + d.r.toFixed(1) + '" fill="#ffe2b0" opacity="' + a.toFixed(2) + '"/>';
+    }).join("");
+  }
   window.assetsReady = async () => { await detailReady(); };
 </script></body></html>`;
 }
