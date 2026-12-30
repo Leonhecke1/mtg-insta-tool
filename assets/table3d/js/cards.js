@@ -119,6 +119,32 @@ export async function buildCards(scene, ctx) {
   deck.position.copy(DECK_POS);
   deck.rotation.y = -0.25;
   scene.add(deck);
+
+  // Vorhang hinter der gehaltenen Karte: in Karten-Nahaufnahmen (ganze Karte mit Rand) dunkelt er die
+  // Figuren dahinter ab, damit am Bildrand keine halben Gesichter ablenken. Weich am Rand (Verlauf).
+  const bdTex = (() => {
+    const cv = document.createElement("canvas"); cv.width = cv.height = 256;
+    const g = cv.getContext("2d");
+    const gr = g.createRadialGradient(128, 128, 40, 128, 128, 128);
+    gr.addColorStop(0, "rgba(10,6,18,0.98)"); gr.addColorStop(0.8, "rgba(10,6,18,0.97)"); gr.addColorStop(1, "rgba(10,6,18,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+    const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; return tx;
+  })();
+  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), new THREE.MeshBasicMaterial({ map: bdTex, transparent: true, depthWrite: false, opacity: 0 }));
+  backdrop.renderOrder = 50; // nach Augen-Overlays der Figuren zeichnen (die sonst durchscheinen)
+  scene.add(backdrop);
+  /** 0..1: wie stark gerade eine Karten-Nahaufnahme (ganze Karte / Stop) laeuft - folgt den Kamera-Blenden */
+  function closeW(t) {
+    let v = 0, card = null;
+    SPEC.shots.forEach((s, k) => {
+      if (t < s.at) return;
+      const on = s.kind === "cardFull" || s.kind === "cardText" || s.kind === "cardStop";
+      const w = k === 0 ? 1 : easeInOut((t - s.at) / s.blend);
+      v += ((on ? 1 : 0) - v) * w;
+      if (on && w > 0) card = s.card;
+    });
+    return [v, card];
+  }
   const deckTop = DECK_POS.clone().setY(0.065);
 
   // Textzeilen je Karte (OCR-Rechtecke aus detailKit.cardInfo, in Kartenbruchteilen)
@@ -172,18 +198,18 @@ export async function buildCards(scene, ctx) {
       if (t < st) return;
       const tgt = s.kind === "cardSplit" && s.card === i ? splitTarget(s, t) : [0, 0, 0, 0, 0];
       // Karte gleitet immer (auch wenn die Kamera hart schneidet)
-      const w = k === 0 ? 1 : easeInOut((t - st) / Math.max(0.6, s.blend));
+      const w = k === 0 ? 1 : easeInOut((t - st) / Math.max(0.95, s.blend));
       for (let j = 0; j < 5; j++) v[j] += (tgt[j] - v[j]) * w;
     });
     return v;
   }
   function holdQuat(t, i) {
     const o = splitOff(t, i);
-    return new THREE.Quaternion().setFromEuler(new THREE.Euler(o[4] - 0.06 + Math.sin(t * 0.9 + i) * 0.02, o[3] + Math.sin(t * 0.7 + i * 2) * 0.05, Math.sin(t * 0.55 + i) * 0.015, "YXZ"));
+    return new THREE.Quaternion().setFromEuler(new THREE.Euler(o[4] - 0.06 + Math.sin(t * 0.55 + i) * 0.015, o[3] + Math.sin(t * 0.42 + i * 2) * 0.03, Math.sin(t * 0.33 + i) * 0.01, "YXZ"));
   }
   function holdPos(t, i) {
     const o = splitOff(t, i);
-    return HOLD.clone().add(new THREE.Vector3(o[0] + Math.sin(t * 0.6 + i) * 0.008, o[1] + Math.sin(t * 1.4 + i) * 0.012, o[2]));
+    return HOLD.clone().add(new THREE.Vector3(o[0] + Math.sin(t * 0.4 + i) * 0.006, o[1] + Math.sin(t * 0.8 + i) * 0.008, o[2]));
   }
 
   /** Weltlage einer Karte zur Zeit t */
@@ -196,7 +222,7 @@ export async function buildCards(scene, ctx) {
     else if (t < land) {
       const k = clamp01((t - fly0) / SPEC.DEAL_FLIGHT), e = easeOut(k);
       pos = deckTop.clone().lerp(slot, e);
-      pos.y += Math.sin(k * Math.PI) * 0.32;
+      pos.y += Math.sin(k * Math.PI) * 0.24;
       // umdrehen (verdeckt -> offen) und leicht drehen
       const flipQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, Math.PI * (1 - smooth01(k * 1.15)), slotYaw[i] + (1 - e) * 0.9, "XYZ"));
       quat = flipQ;
@@ -204,11 +230,11 @@ export async function buildCards(scene, ctx) {
       // Landung: kurzes Nachfedern
       const s = t - land;
       pos = slot.clone();
-      pos.y += Math.max(0, Math.sin(Math.min(1, s / 0.22) * Math.PI)) * 0.018 * Math.exp(-s * 6);
+      pos.y += Math.max(0, Math.sin(Math.min(1, s / 0.32) * Math.PI)) * 0.012 * Math.exp(-s * 4);
       quat = flat;
       const gw = glowW(i, t);
       if (gw > 0) {
-        const hop = Math.abs(Math.sin(gw * Math.PI * 0.5)) * 0.05 + Math.sin(t * 6) * 0.006 * gw;
+        const hop = Math.abs(Math.sin(gw * Math.PI * 0.5)) * 0.035 + Math.sin(t * 3.2) * 0.004 * gw;
         pos.y += hop;
         quat = quat.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12 * gw, 0, 0)));
       }
@@ -272,7 +298,7 @@ export async function buildCards(scene, ctx) {
         g.fillRect(x0, yy + hh - 3, wq, 4);
       });
     } else if (key.startsWith("stop")) {
-      const e = easeOutBack(lock, 2);
+      const e = easeOutBack(lock, 0.7);
       g.fillStyle = `rgba(226,70,58,${0.28 * lock})`;
       g.fillRect(0, 0, W, H);
       if (fx.line.stop.crosshair && lock > 0) {
@@ -304,6 +330,13 @@ export async function buildCards(scene, ctx) {
       c.glow.material.opacity = 0.85 * s.glow;
       c.glow.visible = s.glow > 0.01;
       drawFx(c, t);
+    }
+    const [bw, bc] = closeW(t);
+    backdrop.visible = bw > 0.01 && bc != null;
+    if (backdrop.visible) {
+      const h = holdPos(t, bc);
+      backdrop.position.set(h.x, h.y, h.z - 0.35);
+      backdrop.material.opacity = bw;
     }
   }
 

@@ -6,14 +6,15 @@ import { FinisherInfo, Headline, StopInfo } from "../table/dialogue";
  */
 
 /** Landung der ausgespielten Karten (wie im 2D-Tisch-Reel, damit Ton und Bild passen) */
-export const PLAY_AT = (k: number) => 0.45 + k * 0.24;
+export const PLAY_AT = (k: number) => 0.6 + k * 0.36;
 /** Flugzeit einer ausgeteilten Karte bis zur Landung */
-export const DEAL_FLIGHT = 0.55;
+export const DEAL_FLIGHT = 0.85;
 
 /** Zeile mit grosser Karte: Karte hebt ab, Kamera faehrt auf die Karte, dann auf den Text, Marker */
-export const POP3 = { LIFT_AT: 0.08, LIFT_DUR: 0.8, FULL_AT: 0.12, TEXT_AT: 1.2, TEXT_DUR: 0.85, HL_AT: 1.85, HL_DUR: 0.6, RETURN: 0.6, SPLIT_AT: 3.4 };
+// (Runde 4: alles ~1.5x ruhiger; TEXT_AT/TEXT_DUR = sanfte Fahrt auf ~1.15x zum Textfeld, die Karte bleibt ganz im Bild)
+export const POP3 = { LIFT_AT: 0.08, LIFT_DUR: 1.2, FULL_AT: 0.12, TEXT_AT: 1.5, TEXT_DUR: 1.6, HL_AT: 2.1, HL_DUR: 1.0, RETURN: 0.9, SPLIT_AT: 4.6 };
 /** "How to stop it": Karte hebt ab, Fadenkreuz rastet ein, Antwort-Zeilen */
-export const STOP3 = { LOCK: 0.95, ROW: 1.15, ROW_GAP: 0.4 };
+export const STOP3 = { LOCK: 1.35, ROW: 1.6, ROW_GAP: 0.55 };
 
 export interface TimedLine3 {
   who: "A" | "B";
