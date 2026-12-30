@@ -5,7 +5,7 @@ import { manaToWords } from "../reel";
 import { CardInfo, cardsJson, DETAIL_JS, detailCss, srcJson } from "../detailKit";
 import { loadManaFontCss } from "../manaFont";
 import { characterA, characterB, OUTLINE, PAL_A, PAL_B } from "./characters";
-import { Headline, TableScript } from "./dialogue";
+import { Headline, StopInfo, StopRow, TableScript } from "./dialogue";
 import { MouthCue } from "./voices";
 
 /**
@@ -38,6 +38,35 @@ export interface TimedLine {
   play?: number[];
   gesture?: string;
   headline?: Headline;
+  stop?: StopInfo;
+}
+
+/** Symbole je Art der Antwort (wie im Detail-Reel, 100x100, currentColor) */
+const KIND_ICON: Record<StopRow["kind"], string> = {
+  removal: `<circle cx="50" cy="50" r="30" fill="none" stroke-width="9"/><circle cx="50" cy="50" r="6"/><path d="M50 6v22M50 72v22M6 50h22M72 50h22" stroke-width="9"/>`,
+  graveyard: `<path d="M26 88V44a24 24 0 0 1 48 0v44z" fill="none" stroke-width="8"/><path d="M38 52h24M50 40v26" stroke-width="7"/><path d="M14 88h72" stroke-width="8"/>`,
+  counter: `<circle cx="50" cy="50" r="36" fill="none" stroke-width="10"/><path d="M25 75L75 25" stroke-width="10"/>`,
+  stax: `<rect x="22" y="46" width="56" height="42" rx="8"/><path d="M34 46V34a16 16 0 0 1 32 0v12" fill="none" stroke-width="9"/>`,
+  timing: `<path d="M50 8l34 12v24c0 22-15 38-34 48C31 82 16 66 16 44V20z" fill="none" stroke-width="8"/><path d="M50 30v24M50 66v4" stroke-width="9"/>`,
+  lifegain: `<path d="M50 84L18 52a18 18 0 0 1 32-24 18 18 0 0 1 32 24z" fill="none" stroke-width="8"/><path d="M20 80L80 20" stroke-width="9"/>`,
+  other: `<circle cx="50" cy="50" r="36" fill="none" stroke-width="9"/><path d="M50 28v28M50 66v6" stroke-width="10"/>`,
+};
+const kindSvg = (k: StopRow["kind"]) => `<svg viewBox="0 0 100 100" fill="currentColor" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${KIND_ICON[k] ?? KIND_ICON.other}</svg>`;
+/** Sekunden nach Zeilenbeginn: Fadenkreuz/Symbol rastet ein, erste Antwort-Zeile */
+export const STOP = { LOCK: 0.6, ROW: 0.8, ROW_GAP: 0.4 };
+
+/** "How to stop it": Zielkarte ganz, rotes Fadenkreuz (oder Symbol der Antwort), daneben 1-2 Antworten */
+function stopHtml(i: number, card: number, st: StopInfo): string {
+  const mark = st.crosshair ? `<div class="xh">${kindSvg("removal")}</div>` : `<div class="sbadge">${kindSvg(st.kind)}</div>`;
+  const rows = st.rows
+    .map(
+      (r, k) => `<div class="srow${k === 0 ? " best" : ""}"><span class="sk">${kindSvg(r.kind)}</span><span class="stx"><b>${escapeHtml(r.answer)}</b>${
+        r.when ? `<i>${escapeHtml(r.when)}</i>` : ""
+      }${r.sub ? `<small>${escapeHtml(r.sub)}</small>` : ""}</span></div>`
+    )
+    .join("");
+  return `<section class="pop stopx" data-line="${i}" data-card="${card}"><div class="schip">HOW TO STOP IT</div>
+    <div class="scw"><img class="card" data-card="${card}" alt=""><div class="red"></div>${mark}</div><div class="srows">${rows}</div></section>`;
 }
 
 function headlineHtml(h: Headline, i: number): string {
@@ -103,6 +132,27 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
   #pops { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform: translateY(-118px); }
   .pop { position: absolute; inset: 0; opacity: 0; }
   .lens { background: rgba(12,8,22,.0); }
+  /* How to stop it */
+  .k-stop .hbig { color: #FF6B5E; }
+  .stopx .schip { position: absolute; left: 50%; top: 236px; transform: translateX(-50%); white-space: nowrap; font-size: 40px; font-weight: 900; letter-spacing: 3px; padding: 10px 28px;
+                  border-radius: 14px; background: #E2463A; color: #fff; border: 5px solid #1a1222; box-shadow: 0 8px 0 rgba(0,0,0,.3); }
+  .stopx .scw { position: absolute; left: 52px; top: 330px; width: 372px; border-radius: 20px; }
+  .stopx .scw img { display: block; width: 100%; border-radius: 20px; box-shadow: 0 18px 40px rgba(0,0,0,.55); }
+  .stopx .red { position: absolute; inset: 0; border-radius: 20px; background: #E2463A; mix-blend-mode: multiply; opacity: 0; }
+  .stopx .xh, .stopx .sbadge { position: absolute; left: 50%; top: 42%; width: 250px; height: 250px; margin: -125px 0 0 -125px; color: #FF3B30; opacity: 0;
+                  filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 3px #fff) drop-shadow(0 6px 14px rgba(0,0,0,.6)); }
+  .stopx .sbadge { width: 190px; height: 190px; margin: -95px 0 0 -95px; padding: 30px; border-radius: 50%; background: #fff; border: 8px solid #E2463A; color: #E2463A; filter: drop-shadow(0 8px 16px rgba(0,0,0,.5)); }
+  .stopx .xh svg, .stopx .sbadge svg { width: 100%; height: 100%; display: block; }
+  .stopx .srows { position: absolute; left: 452px; right: 36px; top: 340px; display: flex; flex-direction: column; gap: 22px; }
+  .stopx .srow { display: flex; gap: 16px; align-items: flex-start; padding: 18px 20px; border-radius: 22px; background: rgba(14,10,24,.86); border: 4px solid rgba(255,255,255,.16); opacity: 0; }
+  .stopx .srow.best { border-color: #E2463A; }
+  .stopx .sk { flex: none; width: 60px; height: 60px; padding: 9px; border-radius: 50%; background: #E2463A; color: #fff; }
+  .stopx .sk svg { width: 100%; height: 100%; display: block; }
+  .stopx .srow:not(.best) .sk { background: #5b5270; }
+  .stopx .stx { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .stopx .stx b { font-size: 40px; line-height: 1.08; font-weight: 900; }
+  .stopx .stx i { font-style: normal; font-size: 26px; font-weight: 900; letter-spacing: 2px; text-transform: uppercase; color: #FFB4AC; }
+  .stopx .stx small { font-size: 27px; line-height: 1.22; font-weight: 700; color: #d8d0e6; }
   /* Untertitel als Sprechblase */
   #sub { position: absolute; left: 56px; right: 56px; top: 1392px; min-height: 120px; padding: 22px 34px; border-radius: 34px; background: #FFFDF6;
          border: 6px solid ${OUTLINE}; box-shadow: 0 14px 0 rgba(0,0,0,.28); color: #241a1a; font-size: 52px; line-height: 1.16; font-weight: 900; text-align: center; opacity: 0; }
@@ -157,7 +207,9 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
   <div id="heads">${heads.map((h, i) => (h ? headlineHtml(h, i) : "")).join("")}</div>
   <div id="pops">${lines
     .map((l, i) =>
-      l.pop != null
+      l.pop != null && l.stop
+        ? stopHtml(i, l.pop, l.stop)
+        : l.pop != null
         ? `<section class="k-piece pop" data-line="${i}" data-card="${l.pop}" data-za="${POP.ZOOM_AT}" data-zd="${POP.ZOOM_DUR}" data-ha="${POP.HL_AT}" data-hd="${POP.HL_DUR}">
         <div class="lens"><div class="cwrap"><img class="card lensimg" data-card="${l.pop}" alt=""><div class="spot"></div></div></div></section>`
         : ""
@@ -168,7 +220,8 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
   const TOTAL = ${total};
   const BEATS = ${JSON.stringify(lines.map((l) => ({ start: l.start, dur: l.dur })))};
   const BG_OF = BEATS.map(() => 0);
-  const LINES = ${JSON.stringify(lines.map((l) => ({ who: l.who, start: l.start, dur: l.dur, voice: l.voice, cap: manaToWords(l.say), pop: l.pop ?? null, glow: l.glow ?? [], gesture: l.gesture ?? null, head: l.headline ? l.headline.kind : null })))};
+  const LINES = ${JSON.stringify(lines.map((l) => ({ who: l.who, start: l.start, dur: l.dur, voice: l.voice, cap: manaToWords(l.say), pop: l.pop ?? null, glow: l.glow ?? [], gesture: l.gesture ?? null, head: l.headline ? l.headline.kind : null, stop: !!l.stop })))};
+  const STOP = ${JSON.stringify(STOP)};
   const MOUTH = ${JSON.stringify(mouthAbs)};
   const PLAYS = ${JSON.stringify(plays)};
   const SLOTS = ${JSON.stringify(slots)};
@@ -512,11 +565,29 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
       sec.style.transformOrigin = "540px 800px";
       sec.style.transform = "translate(" + f1((sp.x - 540) * q) + "px," + f1((sp.y - 682) * q) + "px) scale(" + (1 - .84 * q).toFixed(3) + ") rotate(" + f1(sl.r * q) + "deg)";
       sec.style.opacity = String(1 - Math.pow(qOut, 4));
-      pieceFrame(sec, lt, l.dur);
+      if (sec.classList.contains("stopx")) stopFrame(sec, lt); else pieceFrame(sec, lt, l.dur);
     });
     ambientFrame(t);
     subFrame(t);
   };
+
+  // --- How to stop it: Markierung rastet auf der Karte ein (Ruck + rote Toenung), Antworten gleiten rein ---
+  function stopFrame(sec, lt) {
+    const L = STOP.LOCK, p = clamp((lt - (L - .28)) / .28), e = easeOut(p), d = lt - L;
+    const mk = sec.querySelector(".xh, .sbadge");
+    const pulse = d > 0 ? 1 + .04 * Math.sin(d * 6) : 1;
+    mk.style.opacity = String(p);
+    mk.style.transform = "scale(" + (lerp(2.4, 1, e) * pulse).toFixed(3) + ") rotate(" + ((1 - e) * 90).toFixed(1) + "deg)";
+    const shake = d > 0 ? Math.sin(d * 70) * 12 * Math.exp(-d * 8) : 0;
+    sec.querySelector(".scw").style.transform = "translateX(" + shake.toFixed(1) + "px) rotate(" + (-2 + shake * .15).toFixed(2) + "deg)";
+    sec.querySelector(".red").style.opacity = d > 0 ? (.18 + .4 * Math.exp(-d * 4)).toFixed(3) : "0";
+    sec.querySelector(".schip").style.transform = "translateX(-50%) scale(" + (1 + .25 * (1 - easeOut(clamp(lt / .35)))).toFixed(3) + ")";
+    sec.querySelectorAll(".srow").forEach((r, k) => {
+      const q = easeOut(clamp((lt - (STOP.ROW + k * STOP.ROW_GAP)) / .3));
+      r.style.opacity = String(q);
+      r.style.transform = "translateX(" + ((1 - q) * 90).toFixed(1) + "px)";
+    });
+  }
 
   // --- Stimmung: Lampe flackert kaum merklich, Staub schwebt im Lichtkegel ---
   const lampEl = document.getElementById("lampglow"), dustEl = document.getElementById("dust");

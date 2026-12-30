@@ -9,7 +9,7 @@ import { renderComboVideo } from "./comboReel";
 import { Cue } from "./sound";
 import { comboDialogue, deckDialogue, TableScript } from "./table/dialogue";
 import { mouthCuesFor, synthesizeDialogue, Voice } from "./table/voices";
-import { PLAY_AT, POP, tablePageHtml, TimedLine } from "./table/page";
+import { PLAY_AT, POP, STOP, tablePageHtml, TimedLine } from "./table/page";
 
 /**
  * Tisch-Reel: zwei gezeichnete Figuren am Spieltisch erklaeren eine Combo oder ein Deck.
@@ -39,7 +39,7 @@ function timeLines(s: TableScript, voices: Voice[]): { lines: TimedLine[]; total
     const v = voices[i];
     const read = l.say.length / 15 + 0.4;
     const voice = v ? v.seconds : read - 0.3;
-    let min = l.pop != null ? POP.HL_AT + POP.HL_DUR + 0.55 : 1.0;
+    let min = l.stop ? STOP.ROW + (l.stop.rows.length - 1) * STOP.ROW_GAP + 1.6 : l.pop != null ? POP.HL_AT + POP.HL_DUR + 0.55 : 1.0;
     if (l.play?.length) min = Math.max(min, PLAY_AT(l.play.length - 1) + 0.5);
     if (l.headline?.kind === "result") min = Math.max(min, 2.0);
     const last = i === s.lines.length - 1;
@@ -56,7 +56,11 @@ function tableCues(lines: TimedLine[], plays: { card: number; at: number }[]): {
   let resolveAt = lines[lines.length - 1].start;
   for (const p of plays) cues.push({ at: p.at, kind: "thud", gain: 0.75 });
   lines.forEach((l, i) => {
-    if (l.pop != null) {
+    if (l.stop) {
+      cues.push({ at: l.start + 0.02, kind: "whoosh", gain: 0.7 });
+      cues.push({ at: l.start + STOP.LOCK, kind: "thud", gain: 0.85 });
+      l.stop.rows.forEach((_, k) => cues.push({ at: l.start + STOP.ROW + k * STOP.ROW_GAP, kind: "pop", gain: 0.55 }));
+    } else if (l.pop != null) {
       cues.push({ at: l.start + 0.02, kind: "whoosh", gain: 0.7 });
       cues.push({ at: l.start + POP.ZOOM_AT, kind: "whoosh", gain: 0.45 });
       cues.push({ at: l.start + POP.HL_AT + 0.05, kind: "pop", gain: 0.6 });
