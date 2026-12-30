@@ -130,9 +130,27 @@ export function manaToWords(s: string): string {
       const syms = cost.match(/\{[^}]+\}/g) ?? [];
       const words = syms.map(symbolWord);
       const onlyTap = words.length === 1 && (words[0] === "tap" || words[0] === "untap");
-      return pre + (onlyTap ? words[0].charAt(0).toUpperCase() + words[0].slice(1) : `Pay ${words.join(" ")}`);
+      return pre + (onlyTap ? words[0].charAt(0).toUpperCase() + words[0].slice(1) : `Pay ${costWords(syms)}`);
     })
-    .replace(/(?:\{[^}]+\})+/g, (cost) => (cost.match(/\{[^}]+\}/g) ?? []).map(symbolWord).join(" "));
+    .replace(/(?:\{[^}]+\})+/g, (cost) => costWords(cost.match(/\{[^}]+\}/g) ?? []));
+}
+
+/**
+ * Mehrere Manasymbole zusammengefasst sprechen: {G}{G}{G}{G} -> "four green",
+ * {2}{U}{U} -> "two and two blue", {C}{C} -> "two colorless", {T} -> "tap".
+ * Gleiche Farbsymbole werden gezaehlt statt wiederholt ("green green green green").
+ */
+export function costWords(syms: string[]): string {
+  const groups: { word: string; n: number; numeric: boolean }[] = [];
+  for (const sym of syms) {
+    const word = symbolWord(sym);
+    const numeric = /^\{\d+\}$/.test(sym);
+    const last = groups[groups.length - 1];
+    if (last && !numeric && !last.numeric && last.word === word && word !== "tap" && word !== "untap") last.n++;
+    else groups.push({ word, n: 1, numeric });
+  }
+  const parts = groups.map((g) => (g.n > 1 ? `${NUMBER_WORDS[g.n] ?? g.n} ${g.word}` : g.word));
+  return parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
 export function speakable(s: string): string {
