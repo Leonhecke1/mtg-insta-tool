@@ -270,14 +270,14 @@ export async function captureTable3d(page: Page, t: number): Promise<Buffer> {
 
 /**
  * Anzahl paralleler Render-Browser: TABLE3D_WORKERS, sonst etwa ein Browser je 4 Kerne (1-3),
- * hoechstens so viele, wie in den freien Arbeitsspeicher passen (~450 MB je Browser mit Szene, gemessen
+ * hoechstens so viele, wie in den freien Arbeitsspeicher passen (~650 MB je Browser mit Szene (Working Set), gemessen
  * unter Windows/SwiftShader; scripts/bench-table3d.ts zeigt den Wert fuer die eigene Maschine).
  */
 export function renderWorkers(): number {
   const env = parseInt(process.env.TABLE3D_WORKERS ?? "", 10);
   if (env > 0) return Math.min(8, env);
   const byCpu = Math.floor(os.cpus().length / 4);
-  const byRam = Math.floor((os.freemem() / 1024 ** 2 - 400) / 450);
+  const byRam = Math.floor((os.freemem() / 1024 ** 2 - 400) / 650);
   return Math.max(1, Math.min(3, byCpu, byRam));
 }
 
