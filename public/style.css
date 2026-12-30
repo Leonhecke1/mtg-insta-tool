@@ -360,205 +360,41 @@ html, body { max-width: 100%; overflow-x: hidden; overflow-x: clip; }
 /* =====================================================================
    6. Erstellen-Seite (index.html, <body class="page-create">)
    Nur dort gueltig – nicht auf anderen Seiten verwenden.
+   Alles Uebrige kommt aus den Komponenten oben (.card, .chip, .btn …).
    ===================================================================== */
-.page-create header { padding: 32px 40px 16px; }
-.page-create header h1 { margin: 0; font-weight: 500; }
-.page-create .subtitle { color: var(--muted); margin: 4px 0 0; }
+/* Quelle: drei Chips in einer Zeile */
+.page-create .source-tabs { display: flex; gap: 6px; margin: 0 0 var(--sp-2); }
+.page-create .source-tabs .chip { flex: 1 1 0; min-width: 0; max-width: 160px; }
+.page-create .create-option { margin-top: var(--sp-1); }
+.page-create #generate-status { margin: var(--sp-2) 0 0; }
+.page-create #generate-status:empty { display: none; }
 
-.page-create main {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
-  padding: 0 40px 40px;
-  align-items: start;
-}
-@media (max-width: 900px) {
-  .page-create main { grid-template-columns: 1fr; }
-}
-
-.page-create .panel {
-  background: #fff;
-  border-radius: 12px;
-  padding: 24px;
-}
-.page-create .panel h2 {
-  font-size: 18px;
-  font-weight: 500;
-  margin: 0 0 12px;
-}
-
-.page-create .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
-.page-create .tab {
-  border: 1px solid #E4DCC9;
-  background: var(--bg);
-  border-radius: 999px;
-  padding: 6px 16px;
-  cursor: pointer;
-  font-size: 14px;
-  min-height: 0;
-}
-.page-create .tab.active { background: var(--ink); color: #fff; border-color: var(--ink); }
-
-.page-create textarea,
-.page-create input[type="text"],
-.page-create input[type="datetime-local"] {
-  width: 100%;
-  font-family: monospace;
-  font-size: 13px;
-  padding: 10px;
-  border: 1px solid #E4DCC9;
-  border-radius: 8px;
-  background: #FBF8F1;
-  color: var(--ink);
-  line-height: normal;
-  min-height: 0;
-}
-.page-create input[type="text"] { font-family: inherit; }
-
-.page-create .settings-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  margin: 12px 0 20px;
-}
-.page-create .settings-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
-.page-create .settings-grid label.checkbox { flex-direction: row; align-items: center; gap: 8px; }
-.page-create .settings-grid small { color: var(--faint); }
-
-.page-create button.primary {
-  display: inline-block;
-  min-height: 0;
-  background: var(--ink);
-  color: #fff;
-  border: none;
-  border-radius: 8px;
-  padding: 12px 20px;
-  font-size: 15px;
-  font-weight: 400;
-  cursor: pointer;
-}
-.page-create button.primary:disabled { opacity: 0.5; cursor: default; }
-
-.page-create #generate-status { color: var(--muted); font-size: 14px; }
-
-.page-create .job-card {
-  border: 1px solid #E4DCC9;
-  border-radius: 10px;
-  padding: 14px;
-  margin-bottom: 14px;
-}
-.page-create .job-header { display: flex; align-items: center; gap: 8px; }
-.page-create .job-id { color: var(--faint); font-size: 12px; font-family: monospace; }
-.page-create .collapse-toggle {
-  border: none;
-  background: none;
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--muted);
-  padding: 2px 4px;
-  line-height: 1;
-  min-height: 0;
-}
-.page-create .deck-line-inline { display: none; font-size: 13px; color: var(--muted); }
-.page-create .job-card.collapsed { padding-bottom: 10px; }
+/* Job-Karten */
+.page-create .job-header { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: -6px -6px 0 0; }
+.page-create .job-id { font-family: var(--mono); font-size: var(--fs-xs); color: var(--muted); flex: none; }
+.page-create .deck-line-inline { display: none; flex: 1; font-size: var(--fs-sm); color: var(--muted); }
+.page-create .collapse-toggle { margin-left: auto; border-color: transparent; color: var(--ink-2); font-size: 16px; }
 .page-create .job-card.collapsed .job-body { display: none; }
-.page-create .job-card.collapsed .deck-line-inline { display: inline; }
-.page-create main .badge {
-  display: inline-block;
-  font-size: 12px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--bg);
-  color: var(--muted);
-}
-.page-create main .badge.status-ready { background: #C2D8CB; color: var(--ink); }
-.page-create main .badge.status-failed { background: #EFA98B; color: var(--ink); }
-.page-create main .badge.status-generating { background: #F8E7B9; color: var(--ink); }
+.page-create .job-card.collapsed .deck-line-inline { display: block; }
+.page-create .job-body { display: flex; flex-direction: column; gap: 10px; margin-top: var(--sp-1); }
+.page-create .deck-line { font-size: var(--fs-md); font-weight: 500; line-height: 1.35; }
+.page-create .slides-hint { margin: -4px 0 0; }
+.page-create .job-actions > .zip-link { grid-column: 1 / -1; }
+.page-create .job-actions > .btn-sm { white-space: nowrap; }
 
-.page-create .deck-line { margin-top: 8px; font-size: 14px; }
-.page-create .error-line { color: #b23b3b; font-size: 13px; margin-top: 6px; }
-.page-create .fallback-note { color: var(--faint); font-size: 12px; margin-top: 6px; }
+/* Slide-Leiste (horizontal scrollbar) */
+.page-create .slides {
+  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin;
+  overscroll-behavior-x: contain;
+}
+.page-create .slides img {
+  height: 120px; flex: none;
+  border-radius: var(--r-sm); border: 1px solid var(--line);
+}
+.page-create .slides img.editable { cursor: pointer; border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 
-.page-create .slides { display: flex; gap: 6px; overflow-x: auto; margin-top: 10px; }
-.page-create .slides img { height: 120px; border-radius: 6px; border: 1px solid #E4DCC9; }
-.page-create .slides img.editable {
-  cursor: pointer;
-  border-color: var(--ink);
-  box-shadow: 0 0 0 2px rgba(31, 29, 24, 0.08);
-}
-.page-create .slides img.editable:hover { box-shadow: 0 0 0 2px var(--ink); }
-
-.page-create .actions { margin-top: 10px; display: flex; gap: 8px; align-items: center; }
-.page-create .actions a, .page-create .actions button {
-  border: 1px solid #E4DCC9;
-  background: var(--bg);
-  border-radius: 6px;
-  padding: 6px 12px;
-  font-size: 13px;
-  text-decoration: none;
-  color: var(--ink);
-  cursor: pointer;
-  font-family: inherit;
-  min-height: 0;
-}
-.page-create .actions a.zip-link {
-  background: var(--ink);
-  color: #fff;
-  border-color: var(--ink);
-  font-weight: 500;
-}
-
-.page-create .modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: var(--scrim);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  z-index: 60;
-}
-.page-create .modal {
-  background: #fff;
-  border-radius: 12px;
-  padding: 24px;
-  width: min(560px, 100%);
-  max-height: 85vh;
-  overflow-y: auto;
-}
-.page-create .modal h3 { margin: 0 0 16px; font-weight: 500; }
-.page-create .modal-body { display: flex; flex-direction: column; gap: 14px; }
-.page-create .modal-body label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
-.page-create .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-.page-create .modal-actions button {
-  border: 1px solid #E4DCC9;
-  background: var(--bg);
-  border-radius: 8px;
-  padding: 10px 16px;
-  font-size: 14px;
-  cursor: pointer;
-  font-family: inherit;
-  min-height: 0;
-}
-.page-create .modal-actions button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
-.page-create .modal-actions button:disabled { opacity: 0.5; cursor: default; }
-.page-create #modal-status { color: var(--muted); font-size: 13px; margin-top: 10px; }
-
-.page-create .panel, .page-create .job-card { min-width: 0; overflow-wrap: anywhere; }
-
-/* --- Erstellen: Mobil --- */
-@media (max-width: 600px) {
-  .page-create header { padding: 20px 16px 8px; }
-  .page-create main { padding: 0 16px 24px; gap: 16px; }
-  .page-create .panel { padding: 16px; }
-  /* 16px verhindert den Auto-Zoom von iOS beim Fokussieren */
-  .page-create input, .page-create select, .page-create textarea,
-  .page-create input[type="text"], .page-create input[type="datetime-local"] { font-size: 16px; }
-  .page-create button, .page-create .actions button, .page-create .modal-actions button,
-  .page-create button.primary, .page-create .tab { min-height: 44px; }
-  /* Grid-Spalten duerfen schrumpfen, sonst schiebt breiter Inhalt die Seite seitlich */
-  .page-create main { grid-template-columns: minmax(0, 1fr); }
-  .page-create .tabs { flex-wrap: wrap; }
-  .page-create .tab { flex: 1 1 auto; text-align: center; }
-  .page-create textarea { max-width: 100%; }
+/* Sheet folgt der sichtbaren Hoehe (Tastatur), siehe fitSheetToViewport in app.js */
+.page-create .sheet { max-height: min(90dvh, calc(var(--vvh, 100dvh) - 12px)); }
+@media (min-width: 640px) {
+  .page-create .sheet { max-height: min(85dvh, calc(var(--vvh, 100dvh) - 48px)); }
 }
