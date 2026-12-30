@@ -365,3 +365,13 @@ Kartenbilder/OCR: fällt Scryfall aus, gibt es Platzhalterkarten (Name auf Karto
   2 Browser 251, 3 Browser 166 ms/Bild (30-s-Reel ≈ 330 / 226 / 149 s Rendern). Etwa 50 % der Zeit pro Bild ist das Bildschirmfoto (JPEG 1080x1920),
   nicht WebGL (`renderAt` allein ~130–170 ms). Unter Windows nutzen `angle-gl`/`angle-vulkan` die echte GPU (130 ms/Bild); dieser Vergleich sagt
   nichts über llvmpipe aus, also auf dem Server selbst messen.
+
+## 10b. Server hing waehrend 3D-Renders (31.12.2026)
+
+Der Server war waehrend eines 3D-Reels nicht mehr erreichbar (SSH-Timeout, Webseite Timeout). Wahrscheinlich hat Software-GL alle Kerne belegt und/oder mehrere Chrome-Instanzen (je ca. 700 MB) haben Swap bzw. OOM ausgeloest. Seit diesem Stand gilt:
+- Chrome fuer 3D laeuft unter Linux mit `nice -n 19`. Webserver und SSH bleiben bedienbar. Abschalten mit `TABLE3D_NICE=0`.
+- Bei 4 oder weniger Kernen startet standardmaessig nur 1 Browser. Zusaetzlich bleibt 1 GB RAM frei (je Browser ca. 700 MB).
+- Bei weniger als 1,1 GB freiem RAM wird gar nicht in 3D gerendert, sondern direkt auf das 2D-Tisch-Reel zurueckgefallen (Log: `Rueckfall auf 2D-Tisch-Reel`).
+- [ ] Nach Neustart ueber die Hoster-Konsole: `free -h`, `nproc`, `dmesg -T | grep -iE "oom|killed process" | tail` an Leon melden
+- [ ] Im Log pro 3D-Reel pruefen: `[table3d] N Browser, X MB frei, Y Kerne`
+- [ ] Sicherheitshalber `TABLE3D_WORKERS=1` in die `.env` setzen, bis die Renderzeit gemessen ist

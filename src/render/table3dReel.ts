@@ -217,7 +217,7 @@ export async function openTable3dPage(html: string, infos: CardInfo[], signal: A
     await server.close();
   };
   try {
-    browser = await puppeteer.launch({ headless: true, protocolTimeout: 600_000, args: ["--no-sandbox", "--disable-setuid-sandbox", ...glArgs()] });
+    browser = await puppeteer.launch({ headless: true, protocolTimeout: 600_000, executablePath: chromeExecutable(), args: ["--no-sandbox", "--disable-setuid-sandbox", ...glArgs()] });
     liveBrowsers.add(browser);
     if (signal?.aborted) throw new TaskCancelled();
     const page = await browser.newPage();
@@ -276,9 +276,41 @@ export async function captureTable3d(page: Page, t: number): Promise<Buffer> {
 export function renderWorkers(): number {
   const env = parseInt(process.env.TABLE3D_WORKERS ?? "", 10);
   if (env > 0) return Math.min(8, env);
-  const byCpu = Math.floor(os.cpus().length / 4);
-  const byRam = Math.floor((os.freemem() / 1024 ** 2 - 400) / 650);
+  const cpus = os.cpus().length;
+  // Auf kleinen Servern nur ein Browser: Software-GL belegt ohnehin alle Kerne, ein zweiter
+  // Browser bringt dort kaum Tempo, kostet aber ~700 MB RAM (Gefahr: Swap/OOM, Server haengt)
+  const byCpu = cpus <= 4 ? 1 : Math.floor(cpus / 4);
+  // 1 GB fuer Server, Node und ffmpeg frei lassen
+  const byRam = Math.floor((os.freemem() / 1024 ** 2 - 1024) / 700);
   return Math.max(1, Math.min(3, byCpu, byRam));
+}
+
+/** Zu wenig freier Speicher fuer auch nur einen 3D-Browser -> lieber gleich 2D (Fehler loest den Rueckfall aus) */
+function assertEnoughMemory(): void {
+  if (process.env.TABLE3D_WORKERS) return;
+  const freeMb = os.freemem() / 1024 ** 2;
+  if (freeMb < 1100) throw new Error(`zu wenig freier Arbeitsspeicher fuer 3D (${Math.round(freeMb)} MB frei, mind. 1100 MB)`);
+}
+
+/**
+ * Linux: Chrome mit niedrigster CPU-Prioritaet (nice 19) starten. Software-GL nutzt alle Kerne;
+ * ohne das reagieren Webserver und SSH waehrend eines Renders kaum noch. Kindprozesse
+ * (GPU-/Renderer-Prozesse) erben die Prioritaet. TABLE3D_NICE=0 schaltet das ab.
+ */
+let niceWrapper: string | null | undefined;
+function chromeExecutable(): string | undefined {
+  if (process.platform !== "linux" || process.env.TABLE3D_NICE === "0") return undefined;
+  if (niceWrapper !== undefined) return niceWrapper ?? undefined;
+  try {
+    const real = puppeteer.executablePath();
+    const file = path.join(os.tmpdir(), "mtg-chrome-nice.sh");
+    fs.writeFileSync(file, `#!/bin/sh\nexec nice -n 19 ${JSON.stringify(real)} "$@"\n`, { mode: 0o755 });
+    niceWrapper = file;
+  } catch (e) {
+    console.warn(`[table3d] nice-Wrapper fuer Chrome nicht moeglich: ${e instanceof Error ? e.message : e}`);
+    niceWrapper = null;
+  }
+  return niceWrapper ?? undefined;
 }
 
 export async function renderTable3dVideo(o: {
@@ -302,7 +334,9 @@ export async function renderTable3dVideo(o: {
   const t0 = Date.now();
   // Mehrere Browser rendern verschraenkt (Bild f in Browser f % n); ffmpeg bekommt die Bilder
   // in der richtigen Reihenfolge. Software-GL nutzt je Browser nur einen Teil der Kerne.
+  assertEnoughMemory();
   const nWorkers = renderWorkers();
+  console.log(`[table3d] ${nWorkers} Browser, ${Math.round(os.freemem() / 1024 ** 2)} MB frei, ${os.cpus().length} Kerne`);
   let failed: unknown = null;
   let wake: (() => void) | null = null;
   const waiters = new Map<number, () => void>();
