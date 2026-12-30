@@ -149,7 +149,15 @@
     if (running.length <= 1 && finished.length <= 1) expanded = false;
     const shownRunning = expanded ? running : running.slice(0, 1);
     const shownFinished = expanded ? finished.slice(0, 5) : finished.slice(0, 1);
-    const runMore = running.length - 1, finMore = finished.length - 1;
+    // Ein einziger "+N"/"Weniger"-Knopf am obersten Eintrag (statt je einer pro Gruppe)
+    const hidden = running.length - shownRunning.length + (finished.length - shownFinished.length);
+    const canCollapse = running.length > 1 || finished.length > 1;
+    let toggleUsed = false;
+    const toggle = () => {
+      if (toggleUsed) return "";
+      toggleUsed = true;
+      return more(hidden, canCollapse);
+    };
     const more = (n, showLess) => expanded
       ? (showLess ? `<button class="pill-btn" data-expand aria-expanded="true">Weniger</button>` : "")
       : n > 0 ? `<button class="pill-btn" data-expand aria-expanded="false" aria-label="${n} weitere anzeigen">+${n}</button>` : "";
@@ -158,11 +166,11 @@
     shownRunning.forEach((t, i) => {
       const pct = t.progress == null ? null : Math.round(t.progress * 100);
       html.push(`<div class="task ${pct == null ? "indet" : ""}"><div class="top"><b>${esc(t.label)}</b><span class="pct">${pct == null ? "" : pct + " %"}
-        ${i === 0 ? more(runMore, runMore > 0) : ""}<button class="pill-btn" data-cancel="${t.id}">Abbrechen</button></span></div>
+        ${i === 0 ? toggle() : ""}<button class="pill-btn" data-cancel="${t.id}">Abbrechen</button></span></div>
         <div class="step">${esc(t.step)}</div><div class="bar"><i style="width:${pct ?? 0}%"></i></div></div>`);
     });
     shownFinished.forEach((t, i) => {
-      const extra = i === 0 ? more(finMore, finMore > 0 && runMore <= 0) : "";
+      const extra = i === 0 ? toggle() : "";
       const x = `<button class="x" data-dismiss="${t.id}" aria-label="Ausblenden">×</button>`;
       if (t.status === "cancelled") {
         html.push(`<div class="task slim cancelled"><span class="ic" aria-hidden="true">■</span><span class="lbl"><b>${esc(t.label)}</b><small>Abgebrochen</small></span>${extra}${x}</div>`);
