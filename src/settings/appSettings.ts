@@ -38,7 +38,7 @@ export interface AppSettings {
   /**
    * Stil der Combo-Reels: "classic" = bisheriger Look (eine Karte gross, Untertitel),
    * "detail" = Test-Stil, der tiefer in die Karten geht (Zoom auf den Kartentext,
-   * markierte Faehigkeit, Voraussetzungen, Loop-Zaehler). Standard bleibt classic.
+   * markierte Faehigkeit, Voraussetzungen, Loop-Zaehler). Standard: detail.
    */
   comboReelStyle: "classic" | "detail";
   /**
