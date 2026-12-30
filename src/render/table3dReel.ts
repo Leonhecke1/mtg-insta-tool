@@ -93,7 +93,9 @@ export async function prepareTable3d(s: TableScript, dir: string, onProgress: (s
     s.lines.map((l) => ({ text: l.say, who: l.who })),
     dir,
     "table-voice-",
-    (st, p) => onProgress(`Tisch-Reel 3D: ${st}`, p)
+    (st, p) => onProgress(`Tisch-Reel 3D: ${st}`, p),
+    // beide 3D-Figuren wirken weiblich: zwei verschiedene Frauenstimmen (2D-Tisch behaelt TABLE_VOICE_A/B)
+    { roles: { A: config.table3dVoiceA, B: config.table3dVoiceB }, gender: "f" }
   );
   onProgress("Tisch-Reel 3D: Mundbewegungen", 0.09);
   const { cues: mouths, engine } = await mouthCuesFor(voices, s.lines.map((l) => l.say));

@@ -11,13 +11,14 @@ import { POP3, TimedLine3 } from "./timing";
  *   single   Nah auf die sprechende Figur (who)
  *   cardFull Karte schwebt vor der Kamera, Figuren seitlich dahinter
  *   cardText Fahrt auf den markierten Text der Karte
+ *   cardSplit Karte vorne seitlich (gesenkt), sprechende Figur ganz dahinter sichtbar
  *   cardStop Karte oben im Bild, darunter die Antworten ("How to stop it")
  *   top      Blick von oben auf den Tisch (Loop-Schritte, Karten leuchten)
  *   result   Rueckfahrt, leichte Untersicht (Ergebnis)
  *   cta      Zwei-Personen, etwas naeher (Frage an die Zuschauer)
  */
 
-export type ShotKind = "estab" | "two" | "single" | "cardFull" | "cardText" | "cardStop" | "top" | "result" | "cta";
+export type ShotKind = "estab" | "two" | "single" | "cardFull" | "cardText" | "cardSplit" | "cardStop" | "top" | "result" | "cta";
 
 export interface Shot {
   at: number;
@@ -48,8 +49,21 @@ export function planShots(lines: TimedLine3[], total: number): Shot[] {
     }
     if (l.stop && l.pop != null) push(l.start + 0.05, "cardStop", { card: l.pop }, 0.9);
     else if (l.pop != null) {
-      push(l.start + POP3.FULL_AT, "cardFull", { card: l.pop }, 0.85);
-      push(l.start + POP3.TEXT_AT, "cardText", { card: l.pop }, POP3.TEXT_DUR);
+      const prev = lines[i - 1];
+      if (prev && prev.pop === l.pop && !prev.stop) {
+        // dieselbe Karte schon gross: nicht noch einmal ganz heran, Karte vorne + sprechende Figur
+        push(l.start, "cardSplit", { card: l.pop, who: l.who }, 0.8);
+      } else {
+        const last = shots[shots.length - 1];
+        // nach der Split-Einstellung einer anderen Karte: neue Karte kommt an dieselbe Stelle
+        // (Kamera bleibt fast stehen), statt quer ueber die Koepfe zur Nahaufnahme zu fahren
+        if (last && last.kind === "cardSplit") push(l.start + 0.05, "cardSplit", { card: l.pop, who: l.who }, 0.8);
+        else push(l.start + POP3.FULL_AT, "cardFull", { card: l.pop }, 0.85);
+        push(l.start + POP3.TEXT_AT, "cardText", { card: l.pop }, POP3.TEXT_DUR);
+        // Text ~1.5-2 s lesbar (Marker fertig bei HL_AT+HL_DUR), dann zurueck zur Figur
+        const splitAt = l.start + POP3.SPLIT_AT;
+        if (l.start + l.dur - splitAt > 0.9) push(splitAt, "cardSplit", { card: l.pop, who: l.who }, 0.9);
+      }
     } else if (h === "result") push(l.start - 0.1, "result", {}, 1.0);
     else if (h === "cta") push(l.start, "cta", {}, 0.9);
     else if (l.glow?.length) push(l.start, "top", {}, 0.9);

@@ -5,11 +5,48 @@ import { clamp01, lerp, easeInOut, smooth01, fbm } from "./util.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
+/**
+ * "cardSplit": sprechende Figur ganz im Bild (Kopf bei x = +-0.3, y = 0.4 in NDC, auf ihrer Seite),
+ * die Karte schwebt auf der anderen Seite vor der zuhoerenden Figur (verdeckt deren Kopf, damit
+ * keine halben Gesichter am Rand stehen). Auch von cards.js benutzt, damit die Karte genau dort landet.
+ */
+export const SPLIT = { fov: 32, headNdc: [0.3, 0.4], cardNdc: [-0.6, 0.38], cardDist: 4.88 };
+export function splitCam(who, e, aspect) {
+  const sg = who === "A" ? -1 : 1, hx = 0.8 * sg;
+  const tH = Math.tan(THREE.MathUtils.degToRad(SPLIT.fov / 2));
+  const dist = lerp(5.9, 5.65, e);
+  const H = V(hx, 0.98, -1.3);
+  const ox = -sg * 0.25 + lerp(-0.04, 0.04, e) * sg, oy = 0.28;
+  const pos = H.clone().add(V(ox, oy, Math.sqrt(dist * dist - ox * ox - oy * oy)));
+  const look = H.clone().add(V(-sg * SPLIT.headNdc[0] * tH * aspect * dist, -SPLIT.headNdc[1] * tH * dist, 0));
+  return { pos, look, fov: SPLIT.fov };
+}
+/** Weltpunkt, der in Kamera cam bei NDC (sx, sy) im Abstand D (entlang der Blickachse) liegt */
+export function screenPoint(cam, sx, sy, D, aspect) {
+  const tH = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+  const f = cam.look.clone().sub(cam.pos).normalize();
+  const r = f.clone().cross(V(0, 1, 0)).normalize();
+  const u = r.clone().cross(f);
+  return cam.pos.clone().addScaledVector(f, D).addScaledVector(r, sx * tH * aspect * D).addScaledVector(u, sy * tH * D);
+}
+
 export function makeCamRig(ctx) {
   const { SPEC, TL } = ctx;
   const shots = SPEC.shots;
   const aspect = SPEC.W / SPEC.H;
   const headX = { A: -0.8, B: 0.8 };
+  const SEAT = { A: { x: -0.8, z: -1.3, yaw: 0.3 }, B: { x: 0.8, z: -1.3, yaw: -0.3 } };
+  const tanH = (fov) => Math.tan(THREE.MathUtils.degToRad(fov / 2));
+  /** Abstand, damit auf Hoehe der Koepfe (z = -1.3) die Bildbreite w (m) sichtbar ist */
+  const distForWidth = (w, fov) => w / (2 * tanH(fov) * aspect);
+  /** Zwei-Personen-Bild: beide Koepfe (+-0.8, Radius ~0.5 mit Haaren) ganz im Bild, mit Rand */
+  function twoShot(width, fov, camY, lookY, xDrift, e) {
+    const d = distForWidth(width, fov);
+    const look = V(0, lookY, -1.15);
+    const dy = camY - lookY;
+    const pos = V(lerp(-xDrift, xDrift, e), camY, -1.3 + Math.sqrt(Math.max(1, d * d - dy * dy)));
+    return { pos, look, fov };
+  }
 
   function poseOf(s, t) {
     const u = clamp01((t - s.at) / Math.max(0.5, s.dur));
@@ -19,45 +56,56 @@ export function makeCamRig(ctx) {
     let pos, look, fov;
     switch (s.kind) {
       case "estab":
-        pos = V(lerp(-0.2, 0.12, e), lerp(2.05, 1.9, e), lerp(4.0, 3.6, e));
-        look = V(0, lerp(0.72, 0.76, e), -0.8);
-        fov = 46;
+        ({ pos, look, fov } = twoShot(lerp(3.35, 3.15, e), 40, 2.45, 0.55, 0.15, e));
         break;
       case "two":
-        pos = V(lerp(0.12, -0.12, e), 1.72, lerp(2.95, 2.75, e));
-        look = V(0, hasHead ? 0.98 : 0.86, -0.95);
-        fov = 44;
+        ({ pos, look, fov } = twoShot(lerp(3.15, 3.0, e), 38, 1.75, hasHead ? 0.66 : 0.6, 0.1, e));
         break;
       case "single": {
-        const hx = headX[s.who], sg = Math.sign(hx);
-        // nah auf die Figur, leicht von der Seite der anderen Figur; Kopf im oberen Drittel
-        pos = V(hx * 0.55 - sg * 0.35 + lerp(-0.04, 0.04, e) * sg, 1.38, lerp(1.95, 1.75, e));
-        look = V(hx * 0.97, hasHead ? 0.98 : 0.86, -1.3);
-        fov = 40;
+        // eine Figur ganz: Kopf (mit Haaren) + Schultern + Gesten-Hand, Kopf bei ~40 % der Hoehe
+        // (unter den Schlagzeilen), Gesten ueber der Sprechblase (ab 73 %); die andere Figur ist draussen
+        const st = SEAT[s.who], sg = Math.sign(st.x);
+        const yaw = st.yaw * 0.75;
+        const H = lerp(2.8, 2.65, e), fv = 30;
+        const d = H / (2 * tanH(fv));
+        look = V(st.x - sg * 0.14, 0.98 - 0.06 * H, st.z + 0.1);
+        pos = look.clone().add(V(Math.sin(yaw) * d, 0.32, Math.cos(yaw) * d));
+        fov = fv;
         break;
       }
       case "cardFull": {
+        // Karte fuellt die Bildbreite (Rand knapp am Bildrand): dahinter keine halben Gesichter
         const h = ctx.holdPos(t, s.card);
-        pos = h.clone().add(V(lerp(0.06, -0.04, e), 0.05, lerp(1.62, 1.5, e)));
-        look = h.clone().add(V(0, -0.15, 0));
-        fov = 48;
+        const fv = 30, w = 0.63 * lerp(0.97, 0.94, e);
+        const d = w / (2 * tanH(fv) * aspect);
+        look = h.clone().add(V(0, -0.1, 0));
+        pos = h.clone().add(V(lerp(0.01, -0.01, e), -0.1, d));
+        fov = fv;
         break;
       }
       case "cardText": {
+        // Textfeld in Bildmitte, Kartenrand knapp ausserhalb des Bildes
         const tt = ctx.textTarget(s.card, t);
-        const fill = Math.min(0.94, 0.88);
-        const d = (tt.w / fill / 2) / (Math.tan(THREE.MathUtils.degToRad(19)) * aspect);
-        look = tt.pos.clone().add(V(0, -0.05, 0));
-        pos = tt.pos.clone().add(V(lerp(0.015, -0.015, e), 0.03, d * lerp(1.03, 0.98, e)));
-        fov = 38;
+        const fv = 30, w = Math.min(0.6, Math.max(tt.w / 0.9, 0.5));
+        const d = w / (2 * tanH(fv) * aspect);
+        look = tt.pos.clone().add(V(0, -0.04, 0));
+        pos = tt.pos.clone().add(V(lerp(0.008, -0.008, e), 0.0, d * lerp(1.02, 0.98, e)));
+        fov = fv;
         break;
       }
+      case "cardSplit":
+        ({ pos, look, fov } = splitCam(s.who, e, aspect));
+        break;
       case "cardStop": {
         const h = ctx.holdPos(t, s.card);
-        // Karte zwischen "HOW TO STOP IT" (oben) und den Antwort-Zeilen (ab ~53 % der Hoehe)
-        pos = h.clone().add(V(0, -0.22, lerp(3.0, 2.9, e)));
-        look = h.clone().add(V(0, -0.5, 0));
-        fov = 46;
+        // nur die Karte (fuellt die Breite -> keine halben Gesichter dahinter); Bild oben sichtbar,
+        // die Antwort-Zeilen (ab ~50 % der Hoehe) liegen ueber dem Kartentext
+        const fv = 30, w = 0.63 * lerp(0.97, 0.94, e);
+        const d = w / (2 * tanH(fv) * aspect);
+        const hf = 2 * d * tanH(fv);
+        look = h.clone().add(V(0, -0.05 * hf, 0));
+        pos = h.clone().add(V(0, -0.05 * hf, d));
+        fov = fv;
         break;
       }
       case "top":
@@ -66,14 +114,11 @@ export function makeCamRig(ctx) {
         fov = 46;
         break;
       case "result":
-        pos = V(0, lerp(1.15, 1.3, e), lerp(2.85, 3.25, e));
-        look = V(0, 0.98, -0.9);
-        fov = 46;
+        // leichte Untersicht, Rueckfahrt
+        ({ pos, look, fov } = twoShot(lerp(3.0, 3.3, e), 38, 1.05, 0.72, 0, e));
         break;
       case "cta":
-        pos = V(lerp(-0.08, 0.08, e), 1.5, lerp(2.7, 2.5, e));
-        look = V(0, 1.02, -1.0);
-        fov = 44;
+        ({ pos, look, fov } = twoShot(lerp(3.1, 2.95, e), 38, 1.6, 0.68, 0.08, e));
         break;
       default:
         pos = V(0, 1.7, 2.8); look = V(0, 0.8, -0.9); fov = 44;

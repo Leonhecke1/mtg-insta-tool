@@ -69,6 +69,10 @@ export const config = {
   // Tisch-Reel (src/render/tableReel.ts): zwei Figuren, zwei Stimmen
   tableVoiceA: optional("TABLE_VOICE_A", "af_heart"), // "die Neugierige" (fragt)
   tableVoiceB: optional("TABLE_VOICE_B", "am_michael"), // "der Erklaerer"
+  // 3D-Tisch-Reel: beide Figuren wirken weiblich -> zwei Frauenstimmen, moeglichst verschieden
+  // (Akzent amerikanisch vs. britisch); fehlende Stimmen werden durch andere Frauenstimmen ersetzt
+  table3dVoiceA: optional("TABLE3D_VOICE_A", "af_heart"), // Wren (Waldlaeuferin, fragt)
+  table3dVoiceB: optional("TABLE3D_VOICE_B", "bf_emma"), // Arlo (Zauberin, erklaert)
   // Sprechtempo im Tisch-Reel (Dialog wirkt schneller natuerlicher), Faktor auf KOKORO_SPEED
   tableSpeed: parseFloat(optional("TABLE_SPEED", "1.1")),
   // Rhubarb Lip Sync (MIT, github.com/DanielSWolf/rhubarb-lip-sync): Mundformen aus der WAV.

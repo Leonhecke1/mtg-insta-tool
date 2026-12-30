@@ -52,11 +52,19 @@ export let lastDialogueVoices: DialogueVoiceInfo | null = null;
 /** Geschlecht aus dem Kokoro-Namen: af_/bf_/... = weiblich, am_/bm_/... = maennlich */
 export const voiceGender = (v: string | null | undefined): "f" | "m" | null => (v && /^[a-z][fm]_/.test(v) ? (v[1] as "f" | "m") : null);
 
+/** Stimmenwahl je Reel-Art: 2D-Tisch nutzt TABLE_VOICE_A/B, 3D-Tisch TABLE3D_VOICE_A/B (nur weiblich) */
+export interface DialogueVoiceOpts {
+  roles?: { A: string; B: string };
+  /** Ersatzstimmen nur aus diesem Geschlecht (sonst moeglichst anderes Geschlecht als die andere Figur) */
+  gender?: "f" | "m";
+}
+
 export async function synthesizeDialogue(
   lines: { text: string; who: "A" | "B" }[],
   dir: string,
   prefix: string,
-  report: (step: string, p?: number) => void = () => undefined
+  report: (step: string, p?: number) => void = () => undefined,
+  opts: DialogueVoiceOpts = {}
 ): Promise<Voice[]> {
   const texts = lines.map((l) => speakable(l.text));
   const who = lines.map((l) => l.who);
@@ -64,7 +72,7 @@ export async function synthesizeDialogue(
   let info: DialogueVoiceInfo = { engine: "fallback", available: [], used: { A: null, B: null }, shifted: null, warnings: [] };
   if (config.ttsEngine === "kokoro") {
     try {
-      const r = await kokoroTwoVoices(texts, who, dir, prefix, report);
+      const r = await kokoroTwoVoices(texts, who, dir, prefix, report, opts);
       voices = r.voices;
       info = r.info;
     } catch (err) {
@@ -80,7 +88,8 @@ export async function synthesizeDialogue(
   const same = info.engine === "fallback" || !info.used.A || !info.used.B || info.used.A === info.used.B;
   if (same && voices.some(Boolean)) {
     // weibliche Einheitsstimme: B (der Erklaerer) tiefer; sonst A (die Neugierige) heller
-    const target: "A" | "B" = voiceGender(info.used.B ?? info.used.A) === "f" ? "B" : "A";
+    // nur Frauenstimmen erlaubt (3D-Tisch): A heller statt B tiefer, damit keine maennlich klingt
+    const target: "A" | "B" = opts.gender !== "f" && voiceGender(info.used.B ?? info.used.A) === "f" ? "B" : "A";
     info.shifted = target;
     info.warnings.push(
       `Beide Figuren haetten dieselbe Stimme (${info.engine === "kokoro" ? info.used.A ?? "?" : `Engine ${config.ttsEngine}, Fallback`}) -> Figur ${target} wird per ffmpeg ${target === "A" ? "heller/schneller" : "tiefer/langsamer"} gemacht. Abhilfe: SERVER_TODO.md, Kokoro-Stimmen (voices-v1.0.bin) installieren`
@@ -123,15 +132,16 @@ async function kokoroTwoVoices(
   who: ("A" | "B")[],
   dir: string,
   prefix: string,
-  report: (step: string, p?: number) => void
+  report: (step: string, p?: number) => void,
+  opts: DialogueVoiceOpts = {}
 ): Promise<{ voices: Voice[]; info: DialogueVoiceInfo }> {
   const jobFile = path.join(dir, `${prefix}kokoro-job.json`);
-  const roles = { A: config.tableVoiceA, B: config.tableVoiceB };
+  const roles = opts.roles ?? { A: config.tableVoiceA, B: config.tableVoiceB };
   const voiceList = who.map((w) => roles[w]);
   fs.writeFileSync(
     jobFile,
     // voiceList fuer aeltere Skripte; neue nutzen roles/roleList (fehlende Stimmen ersetzen, zwei verschiedene)
-    JSON.stringify({ texts, outDir: dir, prefix, model: config.kokoroModel, voices: config.kokoroVoices, voice: config.kokoroVoice, voiceList, roles, roleList: who, speed: config.kokoroSpeed * config.tableSpeed })
+    JSON.stringify({ texts, outDir: dir, prefix, model: config.kokoroModel, voices: config.kokoroVoices, voice: config.kokoroVoice, voiceList, roles, roleList: who, gender: opts.gender ?? null, speed: config.kokoroSpeed * config.tableSpeed })
   );
   const script = path.join(__dirname, "..", "..", "..", "scripts", "kokoro_tts.py");
   report(`Sprachaufnahme (Kokoro, 2 Stimmen) 0/${texts.length}`, 0);

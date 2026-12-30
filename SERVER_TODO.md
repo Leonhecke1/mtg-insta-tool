@@ -314,3 +314,11 @@ Log je Tisch-Reel: `[table] Stimmen: engine=kokoro A=af_heart B=am_michael`.
 - [ ] Startet die Szene nicht („3D-Szene startet nicht: …“): meist fehlt WebGL. Dann Schalter oben prüfen; notfalls
   Einstellung „Tisch-Reels als“ auf **2D** stellen (Rückfall ohne WebGL).
 - Benötigt keine weiteren Pakete; three.js liegt in `assets/table3d/vendor/` (der Ordner `assets/` muss mit deployt werden).
+- **Stimmen (nur 3D):** beide 3D-Figuren wirken weiblich, daher zwei Frauenstimmen mit verschiedenem Akzent:
+  `TABLE3D_VOICE_A=af_heart` (Wren, amerikanisch) und `TABLE3D_VOICE_B=bf_emma` (Arlo, britisch), per `.env` änderbar.
+  Fehlt eine davon in der voices-Datei, wird sie durch eine andere **Frauenstimme** ersetzt (möglichst mit dem anderen Akzent);
+  gibt es nur eine Stimme, wird Figur A per ffmpeg heller gemacht (nie tiefer, damit keine männlich klingt).
+  Das 2D-Tisch-Reel behält `TABLE_VOICE_A/B` (af_heart + am_michael, die 2D-Figur B hat einen Bart).
+- [ ] `npm run tts-check` zeigt jetzt auch `3D-Tisch A (Wren)` / `3D-Tisch B (Arlo)` und die Zeile `3D-Tisch-Reel: zwei Kokoro-Frauenstimmen …`;
+  eine Warnung erscheint, wenn der 3D-Tisch eine nicht-weibliche Stimme bekäme.
+- Parallele Render-Browser: `TABLE3D_WORKERS` (Standard: ein Browser je 4 Kerne, höchstens 3). Auf 2–4 vCPU ggf. `TABLE3D_WORKERS=1`.
