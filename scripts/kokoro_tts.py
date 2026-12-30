@@ -56,12 +56,22 @@ def pick(available, avoid, want_gender=None):
     return sorted(pool, key=rank)[0]
 
 
-def resolve(requested, available, taken, other=None):
-    """Angeforderte Stimme, sonst Ersatz (anders als taken, moeglichst anderes Geschlecht als other)."""
+def resolve(requested, available, taken, other=None, lock=None):
+    """Angeforderte Stimme, sonst Ersatz (anders als taken, moeglichst anderes Geschlecht als other;
+    mit lock="f"/"m" nur Stimmen dieses Geschlechts, z. B. 3D-Tisch: zwei Frauenstimmen)."""
     if requested in available and requested not in taken:
         return requested
     want = None
-    if other and gender(other):
+    if lock:
+        want = lock
+        # gleiches Geschlecht: moeglichst anderer Akzent (a* amerikanisch, b* britisch) als die andere Figur
+        acc = other[:1] if other else None
+        pool = [v for v in available if v not in taken and gender(v) == lock and v[:1] in "ab" and v[:1] != acc]
+        if acc and pool:
+            v = pick(pool, taken, lock)
+            print(f"WARN Stimme {requested!r} fehlt oder ist vergeben -> {v}", flush=True)
+            return v
+    elif other and gender(other):
         want = "f" if gender(other) == "m" else "m"
     elif gender(requested or ""):
         want = gender(requested)
@@ -98,8 +108,12 @@ def main() -> None:
     used = {"narrator": narrator}
     if roles:
         # B (Erklaerer, spricht am meisten) zuerst, A muss sich davon unterscheiden
-        b = resolve(roles.get("B") or narrator, available, set())
-        a = resolve(roles.get("A") or narrator, available, {b}, other=b)
+        lock = job.get("gender") if job.get("gender") in ("f", "m") else None
+        ra = roles.get("A")
+        # mit lock: A behaelt seine Stimme, wenn vorhanden; Ersatz fuer B dann mit anderem Akzent als A
+        keep_a = lock and ra in available and ra != roles.get("B")
+        b = resolve(roles.get("B") or narrator, available, {ra} if keep_a else set(), other=ra if keep_a else None, lock=lock)
+        a = resolve(roles.get("A") or narrator, available, {b}, other=b, lock=lock)
         used.update({"A": a, "B": b, "same": a == b})
     print("ROLES " + json.dumps(used), flush=True)
     if job.get("listVoices"):

@@ -26,11 +26,15 @@ export interface TtsCheck {
     available: string[];
     narrator: { requested: string; used: string | null };
     table: { requested: { A: string; B: string }; used: { A: string | null; B: string | null } };
+    /** 3D-Tisch: zwei Frauenstimmen (TABLE3D_VOICE_A/B, Ersatz nur weiblich) */
+    table3d: { requested: { A: string; B: string }; used: { A: string | null; B: string | null } };
     error?: string;
   };
   piper: { bin: string; model: string; configured: boolean };
   /** was das Tisch-Reel tun wird */
   tableVoices: string;
+  /** was das 3D-Tisch-Reel tun wird */
+  table3dVoices: string;
   warnings: string[];
   synth?: { A: string | null; B: string | null; error?: string };
 }
@@ -46,9 +50,10 @@ const exists = (p: string) => {
 export async function ttsCheck(opts: { synth?: boolean } = {}): Promise<TtsCheck> {
   const warnings: string[] = [];
   const piper = { bin: config.piperBin ?? "", model: config.piperModel ?? "", configured: Boolean(config.piperBin && config.piperModel) };
-  const res: TtsCheck = { engine: config.ttsEngine, piper, tableVoices: "", warnings };
+  const res: TtsCheck = { engine: config.ttsEngine, piper, tableVoices: "", table3dVoices: "", warnings };
   if (config.ttsEngine !== "kokoro") {
     res.tableVoices = `Engine ${config.ttsEngine} hat nur eine Stimme: Figur A wird per ffmpeg heller/schneller gemacht`;
+    res.table3dVoices = res.tableVoices;
     warnings.push("TTS_ENGINE ist nicht kokoro -> keine zwei echten Stimmen im Tisch-Reel");
     return res;
   }
@@ -62,6 +67,7 @@ export async function ttsCheck(opts: { synth?: boolean } = {}): Promise<TtsCheck
     available: [],
     narrator: { requested: config.kokoroVoice, used: null },
     table: { requested: { A: config.tableVoiceA, B: config.tableVoiceB }, used: { A: null, B: null } },
+    table3d: { requested: { A: config.table3dVoiceA, B: config.table3dVoiceB }, used: { A: null, B: null } },
   };
   res.kokoro = k;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tts-check-"));
@@ -94,6 +100,21 @@ export async function ttsCheck(opts: { synth?: boolean } = {}): Promise<TtsCheck
       } else if (line.startsWith("WARN ")) warnings.push(line.slice(5));
     }
     k.ok = k.available.length > 0;
+    if (k.ok) {
+      // 3D-Tisch: nur Stimmen auflisten/aufloesen (gleiches Skript, gender "f")
+      const job3 = path.join(dir, "job3d.json");
+      fs.writeFileSync(
+        job3,
+        JSON.stringify({ listVoices: true, texts: [], outDir: dir, prefix: "check3d-", model: config.kokoroModel, voices: config.kokoroVoices, voice: config.kokoroVoice, roles: { A: config.table3dVoiceA, B: config.table3dVoiceB }, roleList: [], gender: "f", speed: config.kokoroSpeed })
+      );
+      const r3 = await run(config.kokoroPython, [script, job3], { timeout: 5 * 60_000, maxBuffer: 4 * 1024 * 1024 });
+      for (const line of r3.stdout.split(/\r?\n/)) {
+        if (line.startsWith("ROLES ")) {
+          const r = JSON.parse(line.slice(6));
+          k.table3d.used = { A: r.A ?? null, B: r.B ?? null };
+        } else if (line.startsWith("WARN ")) warnings.push(`3D: ${line.slice(5)}`);
+      }
+    }
     if (!k.ok) warnings.push("kokoro_tts.py meldet keine Stimmen - Skript veraltet? (git pull auf dem Server)");
     if (opts.synth) {
       const f = (i: number) => (exists(path.join(dir, `check-${i}.wav`)) ? path.join(dir, `check-${i}.wav`) : null);
@@ -113,6 +134,14 @@ export async function ttsCheck(opts: { synth?: boolean } = {}): Promise<TtsCheck
       : k.ok && A
       ? `nur eine Kokoro-Stimme (${A}): eine Figur wird per ffmpeg verschoben`
       : "Kokoro nicht nutzbar: Fallback mit einer Stimme, Figur A wird per ffmpeg verschoben";
+  const t3 = k.table3d.used;
+  res.table3dVoices =
+    k.ok && t3.A && t3.B && t3.A !== t3.B
+      ? `zwei Kokoro-Frauenstimmen: A (Wren)=${t3.A}, B (Arlo)=${t3.B}`
+      : k.ok && t3.A
+      ? `nur eine Kokoro-Stimme (${t3.A}): Figur A wird per ffmpeg heller gemacht`
+      : "Kokoro nicht nutzbar: Fallback mit einer Stimme, Figur A wird per ffmpeg verschoben";
+  if ([t3.A, t3.B].some((v) => v && !/^[a-z]f_/.test(v))) warnings.push(`3D-Tisch bekommt eine nicht-weibliche Stimme (${t3.A}/${t3.B}) - TABLE3D_VOICE_A/B pruefen`);
   if (k.available.length === 1) warnings.push("Die voices-Datei enthaelt nur EINE Stimme. Volle Datei: voices-v1.0.bin (~28 MB, siehe SERVER_TODO.md)");
   return res;
 }
@@ -131,10 +160,13 @@ if (require.main === module) {
         console.log(`  Erzaehler (Detail-Reels): ${k.narrator.requested} -> ${k.narrator.used ?? "?"}`);
         console.log(`  Tisch-Reel A: ${k.table.requested.A} -> ${k.table.used.A ?? "?"}`);
         console.log(`  Tisch-Reel B: ${k.table.requested.B} -> ${k.table.used.B ?? "?"}`);
+        console.log(`  3D-Tisch A (Wren): ${k.table3d.requested.A} -> ${k.table3d.used.A ?? "?"}`);
+        console.log(`  3D-Tisch B (Arlo): ${k.table3d.requested.B} -> ${k.table3d.used.B ?? "?"}`);
         if (k.error) console.log(`  FEHLER: ${k.error}`);
       }
       console.log(`Piper:           ${r.piper.configured ? `${r.piper.bin} / ${r.piper.model}` : "nicht konfiguriert"}`);
       console.log(`Tisch-Reel:      ${r.tableVoices}`);
+      console.log(`3D-Tisch-Reel:   ${r.table3dVoices}`);
       if (r.synth) console.log(`Probeaufnahmen:  A=${r.synth.A ?? "-"}  B=${r.synth.B ?? "-"}`);
       r.warnings.forEach((w) => console.log(`WARNUNG: ${w}`));
       process.exit(0);

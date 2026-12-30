@@ -257,10 +257,43 @@ function buildBody(who) {
     [[-0.7, 1.0, 0.18, 0.15, 0.4], [-0.35, 0.94, 0.17, 0.16, 0.2], [0.0, 0.92, 0.17, 0.16, -0.15], [0.35, 0.94, 0.17, 0.16, -0.3], [0.68, 1.01, 0.18, 0.15, -0.45]].forEach(
       ([az, th, len, wid, tw]) => lock(S, L.hair, az, th, len, wid, { twist: tw, curl: 0.18 })
     );
-    [[0.2, 0.35, 0.22, 0.12, 0.3], [-0.5, 0.45, 0.2, 0.11, -0.3], [2.6, 0.5, 0.22, 0.12, 0.4], [-2.4, 0.55, 0.2, 0.12, -0.2], [1.5, 0.6, 0.2, 0.11, 0.2]].forEach(([az, th, len, wid, tw]) =>
-      lock(S, L.hair, az, th, len, wid, { up: true, twist: tw, curl: -0.35 })
+    // Bob: lange Seitenstraehnen bis zum Kinn (andere Silhouette als Wrens Pferdeschwanz)
+    [-1, 1].forEach((sx) => {
+      lock(S, L.hair, sx * 1.38, 1.4, 0.46, 0.15, { curl: -0.12 * sx });
+      lock(S, L.hair, sx * 1.9, 1.5, 0.44, 0.15, { curl: 0.05 });
+      lock(S, L.hair, sx * 2.5, 1.55, 0.38, 0.16, { curl: 0.0 });
+    });
+    lock(S, L.hair, Math.PI, 1.55, 0.36, 0.18, { curl: 0.0 });
+    // Spitzer Zauberhut mit breiter Krempe, Band und Stern; Spitze knickt nach hinten-aussen ab
+    const hat = new THREE.Group();
+    hat.position.set(0.0, R * 0.66, -0.02);
+    hat.rotation.set(-0.16, 0, 0.1);
+    head.add(hat);
+    const hatC = "#28306f", hatBand = "#e2b13c";
+    const brim = toonMesh(new THREE.CylinderGeometry(0.6, 0.62, 0.03, 48), hatC, { ow: 0.012, rimK: 0.3, receive: false });
+    hat.add(brim);
+    const coneG = new THREE.LatheGeometry(
+      Array.from({ length: 9 }, (_, k) => { const u = k / 8; return new THREE.Vector2(0.37 * Math.pow(1 - u, 0.85) + 0.02, u * 0.42); }),
+      36
     );
-    [-1, 1].forEach((sx) => lock(S, L.hair, sx * 1.4, 1.4, 0.26, 0.12, { curl: 0.05 }));
+    const cone = toonMesh(coneG, hatC, { ow: 0.012, rimK: 0.3, receive: false });
+    cone.position.y = 0.01;
+    hat.add(cone);
+    const band = toonMesh(new THREE.CylinderGeometry(0.335, 0.37, 0.07, 36, 1, true), hatBand, { ow: 0.006, receive: false, side: THREE.DoubleSide });
+    band.position.y = 0.05;
+    hat.add(band);
+    const tip = new THREE.Group();
+    tip.position.set(0, 0.42, 0);
+    tip.rotation.set(-0.7, 0, -0.5);
+    hat.add(tip);
+    const tipM = toonMesh(new THREE.ConeGeometry(0.075, 0.26, 16), hatC, { ow: 0.01, receive: false });
+    tipM.position.y = 0.11;
+    tip.add(tipM);
+    const star = toonMesh(new THREE.OctahedronGeometry(0.06, 0), hatBand, { ow: 0.006, receive: false });
+    star.scale.set(1, 1, 0.45);
+    star.position.set(0, 0.17, 0.3);
+    star.rotation.x = -0.35;
+    hat.add(star);
     // runde Brille
     const gl = new THREE.Group();
     const rimM = toon("#2a1d24");

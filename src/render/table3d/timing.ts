@@ -11,7 +11,7 @@ export const PLAY_AT = (k: number) => 0.45 + k * 0.24;
 export const DEAL_FLIGHT = 0.55;
 
 /** Zeile mit grosser Karte: Karte hebt ab, Kamera faehrt auf die Karte, dann auf den Text, Marker */
-export const POP3 = { LIFT_AT: 0.08, LIFT_DUR: 0.8, FULL_AT: 0.12, TEXT_AT: 1.2, TEXT_DUR: 0.85, HL_AT: 1.85, HL_DUR: 0.6, RETURN: 0.6 };
+export const POP3 = { LIFT_AT: 0.08, LIFT_DUR: 0.8, FULL_AT: 0.12, TEXT_AT: 1.2, TEXT_DUR: 0.85, HL_AT: 1.85, HL_DUR: 0.6, RETURN: 0.6, SPLIT_AT: 3.4 };
 /** "How to stop it": Karte hebt ab, Fadenkreuz rastet ein, Antwort-Zeilen */
 export const STOP3 = { LOCK: 0.95, ROW: 1.15, ROW_GAP: 0.4 };
 

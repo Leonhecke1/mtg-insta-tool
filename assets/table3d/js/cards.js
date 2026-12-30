@@ -3,11 +3,12 @@
 // hebt ab und dreht sich zur Kamera; Textmarker (detailKit-Zeilen) glimmen auf der Kartentextur.
 import * as THREE from "three";
 import { clamp01, lerp, easeInOut, easeOut, easeOutBack, springOut, smooth01, hash } from "./util.js";
+import { SPLIT, splitCam, screenPoint } from "./camrig.js";
 import { glowTex } from "./characters.js";
 
 export const CARD_W = 0.63, CARD_H = 0.88, CARD_T = 0.008;
 export const HOLD = new THREE.Vector3(0, 0.98, -0.02);
-export const DECK_POS = new THREE.Vector3(1.3, 0, -0.62);
+export const DECK_POS = new THREE.Vector3(1.12, 0, -0.86);
 
 function roundedRect(w, h, r) {
   const s = new THREE.Shape();
@@ -103,14 +104,14 @@ export async function buildCards(scene, ctx) {
   }
   // Stapel bei Arlo
   const deck = new THREE.Group();
-  const stack = new THREE.Mesh(new THREE.BoxGeometry(CARD_W, 0.1, CARD_H), [edgeMat, edgeMat, backMat, edgeMat, edgeMat, edgeMat]);
-  stack.position.y = 0.05;
+  const stack = new THREE.Mesh(new THREE.BoxGeometry(CARD_W, 0.06, CARD_H), [edgeMat, edgeMat, backMat, edgeMat, edgeMat, edgeMat]);
+  stack.position.y = 0.03;
   stack.castShadow = stack.receiveShadow = true;
   deck.add(stack);
   deck.position.copy(DECK_POS);
   deck.rotation.y = -0.25;
   scene.add(deck);
-  const deckTop = DECK_POS.clone().setY(0.105);
+  const deckTop = DECK_POS.clone().setY(0.065);
 
   // Textzeilen je Karte (OCR-Rechtecke aus detailKit.cardInfo, in Kartenbruchteilen)
   for (const c of cards) {
@@ -144,11 +145,35 @@ export async function buildCards(scene, ctx) {
     });
     return w;
   }
+  /** Versatz der gehaltenen Karte in "cardSplit"-Einstellungen (weich mit der Kamera uebergeblendet):
+   *  [x, y, z, yaw] - Karte nach unten und zur Seite der anderen Figur, leicht zur Kamera gedreht */
+  const ASPECT = SPEC.W / SPEC.H;
+  function splitTarget(s, t) {
+    const sg = s.who === "A" ? -1 : 1;
+    const e = smooth01(clamp01((t - s.at) / Math.max(0.5, s.dur)));
+    const cam = splitCam(s.who, e, ASPECT);
+    const p = screenPoint(cam, SPLIT.cardNdc[0] * sg, SPLIT.cardNdc[1], SPLIT.cardDist, ASPECT);
+    const d = cam.pos.clone().sub(p);
+    // Karte zur Kamera gedreht (Gier + Neigung), Vorderseite zeigt nach +z
+    return [p.x - HOLD.x, p.y - HOLD.y, p.z - HOLD.z, Math.atan2(d.x, d.z), -Math.atan2(d.y, Math.hypot(d.x, d.z)) + 0.06];
+  }
+  function splitOff(t, i) {
+    const v = [0, 0, 0, 0, 0];
+    SPEC.shots.forEach((s, k) => {
+      if (t < s.at) return;
+      const tgt = s.kind === "cardSplit" && s.card === i ? splitTarget(s, t) : [0, 0, 0, 0, 0];
+      const w = k === 0 ? 1 : easeInOut((t - s.at) / s.blend);
+      for (let j = 0; j < 5; j++) v[j] += (tgt[j] - v[j]) * w;
+    });
+    return v;
+  }
   function holdQuat(t, i) {
-    return new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.06 + Math.sin(t * 0.9 + i) * 0.02, Math.sin(t * 0.7 + i * 2) * 0.05, Math.sin(t * 0.55 + i) * 0.015, "YXZ"));
+    const o = splitOff(t, i);
+    return new THREE.Quaternion().setFromEuler(new THREE.Euler(o[4] - 0.06 + Math.sin(t * 0.9 + i) * 0.02, o[3] + Math.sin(t * 0.7 + i * 2) * 0.05, Math.sin(t * 0.55 + i) * 0.015, "YXZ"));
   }
   function holdPos(t, i) {
-    return HOLD.clone().add(new THREE.Vector3(Math.sin(t * 0.6 + i) * 0.008, Math.sin(t * 1.4 + i) * 0.012, 0));
+    const o = splitOff(t, i);
+    return HOLD.clone().add(new THREE.Vector3(o[0] + Math.sin(t * 0.6 + i) * 0.008, o[1] + Math.sin(t * 1.4 + i) * 0.012, o[2]));
   }
 
   /** Weltlage einer Karte zur Zeit t */
