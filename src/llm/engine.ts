@@ -135,6 +135,8 @@ export interface EnginePiece {
   why: string;
   mechanic: string;
   score: number;
+  /** Absatz im Oracle-Text der Karte, der sie zur Engine macht (fuer Markierungen), falls eindeutig */
+  line?: string;
 }
 
 /** Ob der Commander bei der Mechanik ausloest ("whenever ...") oder nur skaliert */
@@ -170,6 +172,11 @@ function manaValueEffect(cmdText: string): ((mv: number) => string) | null {
 /** "Elf" -> "Elves", "Zombie" -> "Zombies" */
 const plural = (t: string) => (/(?:lf|rf)$/i.test(t) ? t.slice(0, -1) + "ves" : /(?:s|x|ch|sh)$/i.test(t) ? t + "es" : t + "s");
 
+/** Absatz des Oracle-Texts, auf den der Ausdruck passt */
+function lineOf(text: string, re: RegExp): string | undefined {
+  return text.split("\n").map((p) => p.trim()).find((p) => re.test(p));
+}
+
 export function findEngine(deck: Deck, exclude: Set<string>, n = 3, tribe?: string): EnginePiece[] {
   if (!deck.commanders.length) return [];
   const cmdName = deck.commanders.map((c) => shortName(c.name)).join(" and ");
@@ -202,24 +209,25 @@ export function findEngine(deck: Deck, exclude: Set<string>, n = 3, tribe?: stri
     };
     for (const m of [...cmdCares, ...cmdMakes]) {
       if (m.doubles && m.doublesWhy && m.doubles.test(t))
-        offer({ card, mechanic: m.id, score: 7, why: `${m.doublesWhy}, so everything ${cmdName} does counts twice` });
+        offer({ card, line: lineOf(t, m.doubles), mechanic: m.id, score: 7, why: `${m.doublesWhy}, so everything ${cmdName} does counts twice` });
     }
     for (const m of cmdCares) {
       if (m.makes.test(t))
         offer({
           card,
+          line: lineOf(t, m.makes),
           mechanic: m.id,
           score: 6,
           why: triggers(cmdText, m) ? `${m.makesWhy}, and every time that happens, ${cmdName} triggers` : `${m.makesWhy}, which makes ${cmdName} even stronger`,
         });
     }
     for (const m of cmdMakes) {
-      if (m.cares.test(t)) offer({ card, mechanic: m.id, score: 5, why: `${m.caresWhy}, and ${cmdName} keeps feeding it` });
+      if (m.cares.test(t)) offer({ card, line: lineOf(t, m.cares), mechanic: m.id, score: 5, why: `${m.caresWhy}, and ${cmdName} keeps feeding it` });
     }
     // Manawert-Commander: grosse Zauber sind die Munition, "umsonst wirken" der Trick
     if (mvEffect) {
       if (/without paying (?:its|their|that card's) mana cost|\bcascade\b/i.test(t))
-        offer({ card, mechanic: "mv-cheat", score: 6, why: `lets you cast big spells without paying for them, and ${mvName} still counts their full mana value` });
+        offer({ card, line: lineOf(t, /without paying (?:its|their|that card's) mana cost|\bcascade\b/i), mechanic: "mv-cheat", score: 6, why: `lets you cast big spells without paying for them, and ${mvName} still counts their full mana value` });
       const mv = manaValue(card);
       if (mv >= 6)
         offer({
@@ -231,9 +239,9 @@ export function findEngine(deck: Deck, exclude: Set<string>, n = 3, tribe?: stri
     }
     // Tribal: Lords und Payoffs fuer den Kreaturentyp des Decks
     if (tribe && lordRe?.test(t))
-      offer({ card, mechanic: "tribal-lord", score: cmdTribal ? 5 : 4, why: `makes every ${tribe} you control stronger${cmdTribal ? `, and ${cmdName} wants a big ${tribe} board` : ""}` });
+      offer({ card, line: lineOf(t, lordRe), mechanic: "tribal-lord", score: cmdTribal ? 5 : 4, why: `makes every ${tribe} you control stronger${cmdTribal ? `, and ${cmdName} wants a big ${tribe} board` : ""}` });
     if (tribe && tribalPayRe?.test(t))
-      offer({ card, mechanic: "tribal-payoff", score: cmdTribal ? 5 : 4, why: `rewards you for every ${tribe} you play${cmdTribal ? `, which is exactly what ${cmdName} wants` : ""}` });
+      offer({ card, line: lineOf(t, tribalPayRe!), mechanic: "tribal-payoff", score: cmdTribal ? 5 : 4, why: `rewards you for every ${tribe} you play${cmdTribal ? `, which is exactly what ${cmdName} wants` : ""}` });
     if (best) pieces.push(best);
   }
 
@@ -247,7 +255,7 @@ export function findEngine(deck: Deck, exclude: Set<string>, n = 3, tribe?: stri
         if (isLand(card) || commanderNames.has(card.name) || exclude.has(card.name.toLowerCase()) || pieces.some((p) => p.card === card)) continue;
         if (!m.cares.test(card.oracleText)) continue;
         const k = makers.filter((x) => x !== card).length;
-        pieces.push({ card, mechanic: `deck-${m.id}`, score: 3, why: `${m.caresWhy}, and ${k} other cards in this deck keep feeding it` });
+        pieces.push({ card, line: lineOf(card.oracleText, m.cares), mechanic: `deck-${m.id}`, score: 3, why: `${m.caresWhy}, and ${k} other cards in this deck keep feeding it` });
       }
     }
   }

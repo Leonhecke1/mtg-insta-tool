@@ -18,6 +18,7 @@ import { end, lcFirst } from "../skills/narration";
 import { getSettings } from "../settings/appSettings";
 import { escapeHtml } from "./components";
 import { FONT_STACK, MANA_CIRCLE_COLORS } from "./theme";
+import { buildDeckDetailReel, deckDetailHook } from "./deckReelDetail";
 
 // ffmpeg-static exportiert den Pfad zur mitgelieferten ffmpeg-Binary
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -60,6 +61,7 @@ export interface ReelScript {
 }
 
 const HOOKS: Record<string, string[]> = {
+  bigspells: ["The bigger the spell, the bigger the payoff.", "Big spells here hit twice."],
   tokens: ["Every spell here makes an army.", "One card in, five bodies out."],
   counters: ["This deck gets bigger every single turn.", "Small on turn three. Huge on turn six."],
   graveyard: ["Kill it. It comes back anyway.", "The graveyard is just a second hand."],
@@ -75,6 +77,7 @@ const HOOKS: Record<string, string[]> = {
 };
 /** Fuer den Fragen-Hook: "How does a 118 euro deck ...?" */
 const QUESTION: Record<string, string> = {
+  bigspells: "turn big spells into a payoff",
   tokens: "make an army every turn", counters: "grow out of control", graveyard: "keep coming back from the graveyard",
   aristocrats: "drain the whole table", spellslinger: "chain spell after spell", artifacts: "turn junk into value",
   enchantress: "draw a card off every enchantment", landfall: "turn every land drop into an attack",
@@ -624,15 +627,24 @@ export interface ReelOptions {
   onProgress?: (step: string, progress?: number) => void;
   /** Untertitel auch ohne Voice-over einblenden */
   subtitles?: boolean;
+  /** Stil; leer = Einstellung deckReelStyle (Standard "detail", siehe deckReelDetail.ts) */
+  style?: "classic" | "detail";
+}
+
+/** Hook des Reels im eingestellten Stil (fuer Labels in der Freigabe-Queue) */
+export function reelHook(deck: Deck, hookOverride?: string, style: "classic" | "detail" = getSettings().deckReelStyle): string {
+  return style === "detail" ? deckDetailHook(deck, hookOverride) : reelScript(deck, hookOverride).hook;
 }
 
 /**
  * Rendert das Reel Bild fuer Bild (Puppeteer) und kodiert es mit ffmpeg.
  * Mit PIPER_BIN/PIPER_MODEL bekommt jede Szene ihre eigene Sprachspur und
  * dauert so lange wie ihr Satz; sonst Untertitel-frei und stumm.
+ * Standard ist der Detail-Stil (deckReelDetail.ts); "classic" ist das bisherige Reel.
  */
 export async function buildReel(deck: Deck, jobDir: string, opts: ReelOptions = {}): Promise<string> {
   if (!ffmpegPath) throw new Error("ffmpeg-static binary not available on this platform");
+  if ((opts.style ?? getSettings().deckReelStyle) === "detail") return buildDeckDetailReel(deck, jobDir, { hook: opts.hook, onProgress: opts.onProgress });
   const script = reelScript(deck, opts.hook);
   const report = opts.onProgress ?? (() => undefined);
 

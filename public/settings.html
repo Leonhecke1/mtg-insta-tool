@@ -59,6 +59,7 @@
       <label class="full">Eigener Archidekt-Name (eigene Decks zuerst)<input id="s_archidektOwnUsername" autocapitalize="off"></label>
       <label class="full">Reel-Länge<select id="s_reelLength"><option value="short">Kurz, ca. 15 s (Hook, Commander, Schlüsselkarten, Preis)</option><option value="full">Ausführlich, ca. 24 s (alle 8 Szenen)</option></select></label>
       <label class="full">Combo-Reel-Stil<select id="s_comboReelStyle"><option value="detail">Detail (Standard): Zoom auf den Kartentext, Voraussetzungen, Loop-Zähler</option><option value="classic">Klassisch (alt): eine Karte groß, Untertitel</option></select></label>
+      <label class="full">Deck-Reel-Stil<select id="s_deckReelStyle"><option value="detail">Detail (Standard): ca. 20 s, Engine-Hook, Zoom auf Commander + Engine-Karten</option><option value="classic">Klassisch (alt): alle Szenen, Länge über Reel-Länge</option></select></label>
     </div>
     <label class="sw"><input type="checkbox" id="s_story"> Story-Grafik nach jedem Post <span class="hint">(nicht klickbar, Repost selbst ist besser)</span></label>
     <label class="sw"><input type="checkbox" id="s_autoHideSpam"> Spam-Kommentare automatisch ausblenden</label>
@@ -211,6 +212,7 @@ function renderAuto(s) {
   $("s_archidektOwnUsername").value = s.archidektOwnUsername;
   $("s_reelLength").value = s.reelLength;
   $("s_comboReelStyle").value = s.comboReelStyle || "detail";
+  $("s_deckReelStyle").value = s.deckReelStyle || "detail";
   $("s_newsEnabled").checked = s.newsEnabled;
   $("s_newsAutoDraft").checked = s.newsAutoDraft;
   $("s_newsPush").checked = s.newsPush;
@@ -239,7 +241,7 @@ $("saveAuto").onclick = async () => {
   const body = {
     dailyDecks: $("s_dailyDecks").checked, story: $("s_story").checked, autoHideSpam: $("s_autoHideSpam").checked,
     autoReply: $("s_autoReply").checked, lookaheadDays: +$("s_lookaheadDays").value, budgetMaxEur: +$("s_budgetMaxEur").value,
-    archidektOwnUsername: $("s_archidektOwnUsername").value, reelLength: $("s_reelLength").value, comboReelStyle: $("s_comboReelStyle").value, schedule,
+    archidektOwnUsername: $("s_archidektOwnUsername").value, reelLength: $("s_reelLength").value, comboReelStyle: $("s_comboReelStyle").value, deckReelStyle: $("s_deckReelStyle").value, schedule,
     newsEnabled: $("s_newsEnabled").checked, newsAutoDraft: $("s_newsAutoDraft").checked, newsPush: $("s_newsPush").checked,
     newsIntervalHours: +$("s_newsIntervalHours").value, spoilerMin: +$("s_spoilerMin").value,
     newsFeeds: $("s_newsFeeds").value.split("\n").map((x) => x.trim()).filter(Boolean),
