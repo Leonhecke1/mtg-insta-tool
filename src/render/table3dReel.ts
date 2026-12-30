@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import ffmpegPath from "ffmpeg-static";
 import puppeteer, { Browser, Page } from "puppeteer";
@@ -35,7 +36,7 @@ const FPS = 30;
 export function glArgs(): string[] {
   const env = process.env.TABLE3D_GL_ARGS;
   if (env != null && env.trim()) return env.trim().split(/\s+/);
-  return ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
+  return ["--disable-gpu", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
 }
 
 /** Stil fuer Reels, die per tableReelShare ins Tisch-Format fallen: 2D oder 3D (Einstellung tableReelVariant) */
@@ -87,7 +88,7 @@ export async function prepareTable3d(s: TableScript, dir: string, onProgress: (s
   fs.mkdirSync(dir, { recursive: true });
   onProgress("Tisch-Reel 3D: Kartenbilder laden", 0.02);
   const infos: CardInfo[] = [];
-  for (const k of s.cards) infos.push(await cardInfo({ image: k.image, oracle: k.oracle }, k.abilities));
+  for (const k of s.cards) infos.push(await cardInfo({ image: k.image, oracle: k.oracle, name: k.name }, k.abilities));
   const voices = await synthesizeDialogue(
     s.lines.map((l) => ({ text: l.say, who: l.who })),
     dir,
@@ -102,7 +103,7 @@ export async function prepareTable3d(s: TableScript, dir: string, onProgress: (s
   const { cues, resolveAt } = soundCues(lines, plays);
   const shots = planShots(lines, total);
   const html = table3dPageHtml({ script: s, lines, total, mouths, infos, plays, shots });
-  return { lines, total, voices, cues, resolveAt, html, infos, shots, lipSync: engine };
+  return { lines, total, voices, cues, resolveAt, html, infos, shots, mouths, plays, lipSync: engine };
 }
 
 /** Browser mit Software-WebGL starten und die Seite laden (auch fuer Vorschau-Bilder) */
@@ -110,15 +111,17 @@ export async function openTable3dPage(html: string, infos: CardInfo[]): Promise<
   const server = await startTable3dServer(html, infos.map((x) => x.src));
   let browser: Browser | null = null;
   try {
-    browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox", "--disable-setuid-sandbox", ...glArgs()] });
+    browser = await puppeteer.launch({ headless: true, protocolTimeout: 600_000, args: ["--no-sandbox", "--disable-setuid-sandbox", ...glArgs()] });
     const page = await browser.newPage();
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e instanceof Error ? e.message : String(e)));
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text());
+      if (process.env.TABLE3D_DEBUG) console.log("[table3d page]", m.text());
     });
     await page.setViewport({ width: 1080, height: 1920, deviceScaleFactor: 1 });
-    await page.goto(server.url, { waitUntil: "load", timeout: 90_000 });
+    // Kantenglaettung: msaa (Standard), fxaa oder none (TABLE3D_AA, zum Messen)
+    await page.goto(server.url + (process.env.TABLE3D_AA ? `?aa=${encodeURIComponent(process.env.TABLE3D_AA)}` : ""), { waitUntil: "load", timeout: 90_000 });
     try {
       await page.waitForFunction("typeof window.assetsReady === 'function'", { timeout: 60_000 });
     } catch {
@@ -147,6 +150,13 @@ export async function captureTable3d(page: Page, t: number): Promise<Buffer> {
   return Buffer.from(await page.screenshot({ type: "jpeg", quality: 90, optimizeForSpeed: true }));
 }
 
+/** Anzahl paralleler Render-Browser: TABLE3D_WORKERS, sonst etwa ein Browser je 4 Kerne (1-3) */
+export function renderWorkers(): number {
+  const env = parseInt(process.env.TABLE3D_WORKERS ?? "", 10);
+  if (env > 0) return Math.min(8, env);
+  return Math.max(1, Math.min(3, Math.floor(os.cpus().length / 4)));
+}
+
 export async function renderTable3dVideo(o: {
   dir: string;
   video: string;
@@ -171,25 +181,60 @@ export async function renderTable3dVideo(o: {
   args.push("-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-r", String(FPS), "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", video);
   const { proc: ff, done } = spawnFfmpeg(ffmpegPath, args);
   const cover = reelCoverPath(video);
-  let close: (() => Promise<void>) | null = null;
+  const closers: (() => Promise<void>)[] = [];
   const t0 = Date.now();
+  // Mehrere Browser rendern verschraenkt (Bild f in Browser f % n); ffmpeg bekommt die Bilder
+  // in der richtigen Reihenfolge. Software-GL nutzt je Browser nur einen Teil der Kerne.
+  const nWorkers = renderWorkers();
+  let failed: unknown = null;
   try {
     onProgress("Tisch-Reel 3D: Szene laden", 0.1);
-    const opened = await openTable3dPage(o.html, o.infos);
-    close = opened.close;
+    const pages = await Promise.all(Array.from({ length: nWorkers }, () => openTable3dPage(o.html, o.infos)));
+    pages.forEach((p) => closers.push(p.close));
     const coverFrame = Math.min(frames - 1, Math.round(o.coverAt * FPS));
-    for (let f = 0; f < frames; f++) {
-      if (f % 15 === 0) onProgress(`Tisch-Reel 3D: Bild ${f + 1} von ${frames}`, 0.1 + 0.85 * (f / frames));
-      const buf = await captureTable3d(opened.page, f / FPS);
-      if (f === coverFrame) fs.writeFileSync(cover, buf);
+    const slots: (Buffer | undefined)[] = new Array(frames);
+    const waiters = new Map<number, () => void>();
+    let written = 0;
+    let wake: (() => void) | null = null;
+    const ahead = nWorkers * 3; // hoechstens so viele fertige Bilder im Speicher
+    const worker = async (k: number) => {
+      for (let f = k; f < frames && !failed; f += nWorkers) {
+        while (f - written > ahead && !failed) await new Promise<void>((r) => waiters.set(f, r));
+        const buf = await captureTable3d(pages[k].page, f / FPS);
+        slots[f] = buf;
+        if (wake) wake();
+      }
+    };
+    const runs = pages.map((_, k) =>
+      worker(k).catch((e) => {
+        failed = failed ?? e;
+        if (wake) wake();
+      })
+    );
+    while (written < frames) {
+      if (failed) throw failed;
+      const buf = slots[written];
+      if (!buf) {
+        await new Promise<void>((r) => (wake = r));
+        wake = null;
+        continue;
+      }
+      if (written % 15 === 0) onProgress(`Tisch-Reel 3D: Bild ${written + 1} von ${frames}`, 0.1 + 0.85 * (written / frames));
+      if (written === coverFrame) fs.writeFileSync(cover, buf);
       await writeFrame(ff, done, buf);
+      slots[written] = undefined;
+      written++;
+      for (const [f, r] of [...waiters]) if (f - written <= ahead) { waiters.delete(f); r(); }
     }
+    await Promise.all(runs);
+    if (failed) throw failed;
   } catch (e) {
+    failed = failed ?? e;
     ff.kill("SIGKILL");
     throw e;
   } finally {
     ff.stdin!.end();
-    if (close) await close();
+    await Promise.all(closers.map((c) => c()));
   }
   const msPerFrame = (Date.now() - t0) / Math.max(1, frames);
   onProgress("Tisch-Reel 3D: Video wird kodiert", 0.96);

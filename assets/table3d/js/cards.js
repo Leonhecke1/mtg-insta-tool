@@ -67,7 +67,8 @@ export async function buildCards(scene, ctx) {
   const edgeMat = new THREE.MeshStandardMaterial({ color: "#151018", roughness: 0.6 });
   const noCap = new THREE.MeshBasicMaterial({ visible: false });
   const backTex = backTexture();
-  const backMat = new THREE.MeshPhysicalMaterial({ map: backTex, roughness: 0.5, clearcoat: 0.5, clearcoatRoughness: 0.25 });
+  // Phong statt Physical: Glanz wie Klarlack, aber deutlich billiger in Software-GL
+  const backMat = new THREE.MeshPhongMaterial({ map: backTex, specular: "#3a3a3a", shininess: 40 });
 
   // Kartenplaetze auf der Matte
   const gap = n <= 3 ? 0.74 : n === 4 ? 0.64 : 0.54;
@@ -89,7 +90,7 @@ export async function buildCards(scene, ctx) {
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
-    const front = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.42, clearcoat: 0.65, clearcoatRoughness: 0.12, emissive: new THREE.Color("#ffffff"), emissiveMap: tex, emissiveIntensity: 0.0 });
+    const front = new THREE.MeshPhongMaterial({ map: tex, specular: "#555555", shininess: 70, emissive: new THREE.Color("#ffffff"), emissiveMap: tex, emissiveIntensity: 0.0 });
     const grp = new THREE.Group();
     const mf = new THREE.Mesh(gFront, front), mb = new THREE.Mesh(gBack, backMat), me = new THREE.Mesh(gEdge, [noCap, edgeMat]);
     [mf, mb, me].forEach((m) => { m.castShadow = true; m.receiveShadow = true; grp.add(m); });
@@ -102,7 +103,7 @@ export async function buildCards(scene, ctx) {
   }
   // Stapel bei Arlo
   const deck = new THREE.Group();
-  const stack = new THREE.Mesh(new THREE.BoxGeometry(CARD_W, 0.1, CARD_H), [edgeMat, edgeMat, new THREE.MeshPhysicalMaterial({ map: backTex, roughness: 0.5, clearcoat: 0.4 }), edgeMat, edgeMat, edgeMat]);
+  const stack = new THREE.Mesh(new THREE.BoxGeometry(CARD_W, 0.1, CARD_H), [edgeMat, edgeMat, backMat, edgeMat, edgeMat, edgeMat]);
   stack.position.y = 0.05;
   stack.castShadow = stack.receiveShadow = true;
   deck.add(stack);
@@ -111,9 +112,11 @@ export async function buildCards(scene, ctx) {
   scene.add(deck);
   const deckTop = DECK_POS.clone().setY(0.105);
 
-  // Textzeilen je Karte (detailKit analyze, im Kartenbild)
+  // Textzeilen je Karte (OCR-Rechtecke aus detailKit.cardInfo, in Kartenbruchteilen)
   for (const c of cards) {
-    try { c.geo = window.analyzeCard(c.i); } catch (e) { c.geo = null; }
+    const k = SPEC.cards[c.i];
+    const marks = k.marks || [];
+    c.geo = { ok: marks.flat().length > 0, marks, box: k.box, focus: k.focus, dark: k.dark };
   }
 
   const landAt = SPEC.cards.map((_, i) => { const p = SPEC.plays.find((x) => x.card === i); return p ? p.at : 0.3; });
@@ -225,8 +228,9 @@ export async function buildCards(scene, ctx) {
         const q = easeOut(clamp01(hl - k));
         if (q <= 0) return;
         const x0 = m.x0 * W - 4, wq = (m.x1 - m.x0) * W * q + 8, yy = m.y0 * H, hh = (m.y1 - m.y0) * H;
-        g.globalCompositeOperation = "multiply";
-        g.fillStyle = "rgba(255,214,60,.85)";
+        // heller Textkasten: Marker multiplizieren; dunkler: aufhellen (wie detailKit)
+        g.globalCompositeOperation = c.geo.dark ? "screen" : "multiply";
+        g.fillStyle = c.geo.dark ? "rgba(255,200,40,.55)" : "rgba(255,214,60,.85)";
         g.fillRect(x0, yy, wq, hh);
         g.globalCompositeOperation = "source-over";
         g.fillStyle = "rgba(255,190,40,.9)";

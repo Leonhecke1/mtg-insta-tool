@@ -1,7 +1,7 @@
 // Toon-Materialien: 3-Stufen-Schattierung + weiches Randlicht, Kontur als "inverted hull".
 import * as THREE from "three";
 
-const ramp = new THREE.DataTexture(new Uint8Array([105, 105, 105, 255, 185, 185, 185, 255, 255, 255, 255, 255]), 3, 1);
+const ramp = new THREE.DataTexture(new Uint8Array([150, 150, 150, 255, 210, 210, 210, 255, 255, 255, 255, 255]), 3, 1);
 ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
 ramp.needsUpdate = true;
 
@@ -41,7 +41,7 @@ export function outlineMat(w = 0.012, color = "#22141c") {
     sh.uniforms.olw = { value: w };
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nuniform float olw;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed += normalize(objectNormal) * olw;");
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed += normalize(normal) * olw;");
   };
   m.customProgramCacheKey = () => "outline";
   outlineCache.set(key, m);

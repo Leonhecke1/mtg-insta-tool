@@ -16,16 +16,30 @@ const NECK = new THREE.Vector3(0, 0.56, 0);
 const UPPER = 0.27, FORE = 0.27;
 
 const LOOK = {
-  A: { skin: "#f6cfae", hair: "#c9542c", hairDark: "#a3401f", iris: "#3f9c5a", irisDark: "#1d5a33", irisLight: "#9be0a8", brow: "#9a3c1f", blush: "rgba(255,120,110,.55)", freckles: true, smile: 0.55 },
+  A: { skin: "#f6cfae", hair: "#b9461f", hairDark: "#93361a", iris: "#3f9c5a", irisDark: "#1d5a33", irisLight: "#9be0a8", brow: "#9a3c1f", blush: "rgba(255,120,110,.55)", freckles: true, smile: 0.55 },
   B: { skin: "#e9b892", hair: "#2f3470", hairDark: "#1f2350", iris: "#3a74d8", irisDark: "#1a3a80", irisLight: "#9cc4ff", brow: "#1f2350", blush: "rgba(240,110,110,.38)", freckles: false, smile: 0.45 },
 };
 
 const sph = (x, y, z) => new THREE.Vector3(Math.sin(x) * Math.sin(y), Math.cos(y), Math.cos(x) * Math.sin(y)).multiplyScalar(z);
 
 /** Lock (Haarstraehne) auf der Kopfoberflaeche: az = Winkel ab vorne, th = ab oben */
+let _lockGeo = null;
+/** Straehne: Tropfenform mit spitzem Ende (unten), oben rund */
+function lockGeo() {
+  if (_lockGeo) return _lockGeo;
+  const g = new THREE.SphereGeometry(1, 14, 12);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    if (y < 0) { const f = 1 + y * 0.88; p.setX(i, p.getX(i) * f); p.setZ(i, p.getZ(i) * f); }
+  }
+  g.computeVertexNormals();
+  _lockGeo = g;
+  return g;
+}
 function lock(parent, color, az, th, len, wid, o = {}) {
-  const geo = new THREE.SphereGeometry(1, 14, 10);
-  const m = toonMesh(geo, color, { ow: 0.08, rimK: 0.25 });
+  const geo = lockGeo();
+  const m = toonMesh(geo, color, { ow: 0.12, rimK: 0.25, receive: false });
   const rr = R * (o.r ?? 1.05);
   const p = sph(az, th, rr);
   const nrm = p.clone().normalize();
@@ -37,8 +51,8 @@ function lock(parent, color, az, th, len, wid, o = {}) {
   const Z = new THREE.Vector3().crossVectors(X, dir).normalize();
   const mat = new THREE.Matrix4().makeBasis(X, dir, Z);
   m.quaternion.setFromRotationMatrix(mat);
-  m.position.copy(p).addScaledVector(dir, len * 0.55).addScaledVector(nrm, -wid * 0.25);
-  m.scale.set(wid, len, wid * (o.flat ?? 0.42));
+  m.position.copy(p).addScaledVector(dir, len * 0.42).addScaledVector(nrm, -wid * 0.08);
+  m.scale.set(wid / 2, len / 2, (wid / 2) * (o.flat ?? 0.5));
   // Konturbreite unabhaengig von der Skalierung ungefaehr gleich
   parent.add(m);
   return m;
@@ -61,7 +75,7 @@ function hairCap(color, front = 1.08, side = 1.75, back = 2.35) {
     pos.setXYZ(i, v.x, v.y, v.z);
   }
   geo.computeVertexNormals();
-  return toonMesh(geo, color, { ow: 0.012, rimK: 0.3 });
+  return toonMesh(geo, color, { ow: 0.012, rimK: 0.3, receive: false });
 }
 
 function buildBody(who) {
@@ -167,7 +181,7 @@ function buildBody(who) {
   const head = new THREE.Group();
   head.position.copy(HEAD_C).sub(NECK);
   neck.add(head);
-  const skull = toonMesh(new THREE.SphereGeometry(R, 40, 28), L.skin, { ow: 0.012, rimK: 0.28 });
+  const skull = toonMesh(new THREE.SphereGeometry(R, 40, 28), L.skin, { ow: 0.012, rimK: 0.28, receive: false });
   skull.scale.set(1.07, 0.95, 1.0);
   head.add(skull);
   const face = makeFace(L);
@@ -199,20 +213,20 @@ function buildBody(who) {
     S.scale.set(1.07, 0.97, 1.02);
     hairRoot.add(S);
     // Pony seitlich gekaemmt
-    [[-0.62, 1.02, 0.26, 0.15, 0.35], [-0.3, 0.98, 0.3, 0.16, 0.25], [0.05, 0.95, 0.3, 0.16, 0.12], [0.38, 0.98, 0.27, 0.15, -0.1], [0.72, 1.08, 0.3, 0.14, -0.2], [-0.95, 1.2, 0.36, 0.13, 0.1], [0.98, 1.2, 0.36, 0.13, -0.1]].forEach(
+    [[-0.62, 0.98, 0.2, 0.16, 0.35], [-0.3, 0.94, 0.19, 0.17, 0.25], [0.05, 0.92, 0.18, 0.17, 0.12], [0.38, 0.94, 0.18, 0.16, -0.1], [0.72, 1.02, 0.2, 0.15, -0.2], [-0.98, 1.15, 0.3, 0.14, 0.1], [1.0, 1.15, 0.3, 0.14, -0.1]].forEach(
       ([az, th, len, wid, tw]) => lock(S, L.hair, az, th, len, wid, { twist: tw, curl: 0.12 })
     );
     // Seitenstraehnen
     [-1, 1].forEach((sx) => lock(S, L.hair, sx * 1.35, 1.45, 0.38, 0.12, { curl: 0.05 }));
     // Pferdeschwanz (Kette, schwingt nach)
     const tail = new THREE.Group();
-    tail.position.set(0, 0.18, -R * 0.95);
+    tail.position.set(0, 0.26, -R * 0.9);
     head.add(tail);
     const segs = [];
     let parent = tail;
-    [0.13, 0.135, 0.12, 0.1, 0.075].forEach((r, k) => {
+    [0.1, 0.11, 0.1, 0.085, 0.06].forEach((r, k) => {
       const g = new THREE.Group();
-      g.position.set(0, k === 0 ? 0 : -0.12, k === 0 ? 0 : -0.035);
+      g.position.set(0, k === 0 ? 0 : -0.1, k === 0 ? 0 : -0.02);
       parent.add(g);
       const s = toonMesh(new THREE.SphereGeometry(r, 16, 12), L.hair, { ow: 0.01 });
       s.scale.set(1, 1.35, 0.95);
@@ -222,7 +236,7 @@ function buildBody(who) {
       parent = g;
     });
     const tie = toonMesh(new THREE.TorusGeometry(0.07, 0.025, 8, 16), "#e2b13c", { ow: 0.006 });
-    tie.position.set(0, 0.2, -R * 0.93);
+    tie.position.set(0, 0.27, -R * 0.88);
     tie.rotation.x = 0.4;
     head.add(tie);
     // Blatt-Haarspange
@@ -240,7 +254,7 @@ function buildBody(who) {
     S.scale.set(1.08, 0.99, 1.03);
     hairRoot.add(S);
     // Struwwel-Pony + Spitzen nach oben
-    [[-0.7, 1.05, 0.22, 0.14, 0.4], [-0.35, 0.98, 0.26, 0.15, 0.2], [0.0, 0.95, 0.27, 0.15, -0.15], [0.35, 0.98, 0.25, 0.15, -0.3], [0.68, 1.06, 0.22, 0.14, -0.45]].forEach(
+    [[-0.7, 1.0, 0.18, 0.15, 0.4], [-0.35, 0.94, 0.17, 0.16, 0.2], [0.0, 0.92, 0.17, 0.16, -0.15], [0.35, 0.94, 0.17, 0.16, -0.3], [0.68, 1.01, 0.18, 0.15, -0.45]].forEach(
       ([az, th, len, wid, tw]) => lock(S, L.hair, az, th, len, wid, { twist: tw, curl: 0.18 })
     );
     [[0.2, 0.35, 0.22, 0.12, 0.3], [-0.5, 0.45, 0.2, 0.11, -0.3], [2.6, 0.5, 0.22, 0.12, 0.4], [-2.4, 0.55, 0.2, 0.12, -0.2], [1.5, 0.6, 0.2, 0.11, 0.2]].forEach(([az, th, len, wid, tw]) =>
@@ -251,10 +265,10 @@ function buildBody(who) {
     const gl = new THREE.Group();
     const rimM = toon("#2a1d24");
     for (const sx of [-1, 1]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.083, 0.011, 8, 28), rimM);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.012, 8, 28), rimM);
       const p = sph(sx * 0.37, 1.62, R * 1.07);
       ring.position.set(p.x * 1.07, p.y * 0.95, p.z);
-      ring.lookAt(ring.position.clone().multiplyScalar(2));
+      ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), ring.position.clone().normalize());
       gl.add(ring);
       const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.3, 6), rimM);
       arm.rotation.x = Math.PI / 2;
@@ -262,7 +276,7 @@ function buildBody(who) {
       arm.rotation.y = sx * 0.12;
       gl.add(arm);
     }
-    const bridge = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.009, 6, 12, Math.PI), rimM);
+    const bridge = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.008, 6, 12, Math.PI), rimM);
     const pb = sph(0, 1.6, R * 1.07);
     bridge.position.set(0, pb.y * 0.95 - 0.012, pb.z + 0.002);
     gl.add(bridge);
@@ -528,7 +542,7 @@ export function buildCharacters(scene, ctx) {
         const tg = gi != null ? toward(ctx.slotPos(gi), 0.56) : new THREE.Vector3(inw * 0.2, 0.1, 0.5);
         tg.y += Math.abs(Math.sin(lt * 6.2)) * 0.05;
         gin = tg;
-      } else if (g === "think") gin = new THREE.Vector3(inw * 0.1, 0.78, 0.34);
+      } else if (g === "think") gin = new THREE.Vector3(inw * 0.2, 0.6, 0.4);
       else if (g === "cheer") { const b = Math.sin(lt * 9) * 0.035; gin = new THREE.Vector3(inw * 0.4, 1.12 + b, 0.12); gout = new THREE.Vector3(-inw * 0.4, 1.12 - b, 0.12); }
       else if (g === "ask") { gin = new THREE.Vector3(inw * 0.44, 0.42 + wob, 0.36); gout = new THREE.Vector3(-inw * 0.44, 0.42 - wob, 0.36); }
       else if (g === "present") gin = new THREE.Vector3(inw * 0.5, 0.4 + wob, 0.4);
@@ -594,7 +608,7 @@ export function buildCharacters(scene, ctx) {
         const dy = hp.yaw - hp2.yaw, dp = hp.pitch - hp2.pitch, dy2 = hp2.yaw - hp3.yaw;
         c.parts.tail.forEach((g, k) => {
           g.rotation.z = THREE.MathUtils.clamp((dy * 2.2 + dy2 * 1.2) * (k + 1) * 0.35, -0.5, 0.5) + Math.sin(t * 1.6 - k * 0.6) * 0.03;
-          g.rotation.x = 0.18 + THREE.MathUtils.clamp(dp * 2.5 * (k + 1) * 0.3, -0.3, 0.3) - cheer * 0.12 * (k + 1) * 0.3 + (c.hips.position.y - 0) * 2;
+          g.rotation.x = (k === 0 ? 0.7 : 0.12) + THREE.MathUtils.clamp(dp * 2.5 * (k + 1) * 0.3, -0.3, 0.3) - cheer * 0.12 * (k + 1) * 0.3 + (c.hips.position.y - 0) * 2;
         });
       }
       // Irrlicht kreist um Arlo

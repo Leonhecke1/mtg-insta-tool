@@ -2,7 +2,7 @@ import { escapeHtml } from "../components";
 import { FONT_STACK, MANA_CIRCLE_COLORS } from "../theme";
 import { ColorCode } from "../../types";
 import { manaToWords } from "../reel";
-import { CardInfo, cardsJson, DETAIL_JS } from "../detailKit";
+import { CardInfo } from "../detailKit";
 import { Headline, StopInfo, StopRow, TableScript } from "../table/dialogue";
 import { MouthCue } from "../table/voices";
 import { Shot } from "./camera";
@@ -142,7 +142,8 @@ export function table3dPageHtml(o: Page3dInput): string {
     mouth: mouthAbs,
     plays,
     shots,
-    cards: s.cards.map((c, i) => ({ name: c.name, src: `/card/${i}`, ok: !!infos[i]?.src })),
+    // Kartenbild + Textmarker (OCR-Zeilen aus detailKit.cardInfo, Kartenbruchteile)
+    cards: s.cards.map((c, i) => ({ name: c.name, src: `/card/${i}`, ok: !!infos[i]?.src, marks: infos[i]?.marks ?? [], box: infos[i]?.box ?? { y0: 0.62, y1: 0.92 }, dark: !!infos[i]?.dark, focus: infos[i]?.focus ?? null })),
   };
   const heads = lines.map((l) => l.headline ?? null);
   return `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -173,17 +174,17 @@ export function table3dPageHtml(o: Page3dInput): string {
   .stopx { position: absolute; left: 54px; right: 54px; top: 0; height: 1920px; opacity: 0; }
   .stopx .schip { position: absolute; left: 50%; top: 150px; transform: translateX(-50%); white-space: nowrap; font-size: 40px; font-weight: 900; letter-spacing: 3px; padding: 10px 28px;
                   border-radius: 14px; background: #E2463A; color: #fff; border: 5px solid #1a1222; box-shadow: 0 8px 0 rgba(0,0,0,.3); }
-  .stopx .srows { position: absolute; left: 0; right: 0; top: 1010px; display: flex; flex-direction: column; gap: 16px; }
-  .stopx .srow { display: flex; align-items: center; gap: 22px; padding: 18px 24px; border-radius: 22px; background: rgba(16,10,26,.88); border: 4px solid rgba(255,255,255,.14); opacity: 0;
+  .stopx .srows { position: absolute; left: 0; right: 0; top: 965px; display: flex; flex-direction: column; gap: 12px; }
+  .stopx .srow { display: flex; align-items: center; gap: 20px; padding: 14px 22px; border-radius: 22px; background: rgba(16,10,26,.88); border: 4px solid rgba(255,255,255,.14); opacity: 0;
                  box-shadow: 0 10px 30px rgba(0,0,0,.4); }
   .stopx .srow.best { border-color: #FF6B5E; }
   .stopx .sk { flex: none; width: 76px; height: 76px; padding: 12px; border-radius: 50%; background: #E2463A; color: #fff; }
   .stopx .sk svg { width: 100%; height: 100%; display: block; }
   .stopx .srow:not(.best) .sk { background: #5b5270; }
   .stopx .stx { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .stopx .stx b { font-size: 40px; line-height: 1.08; font-weight: 900; }
+  .stopx .stx b { font-size: 38px; line-height: 1.08; font-weight: 900; }
   .stopx .stx i { font-style: normal; font-size: 26px; font-weight: 900; letter-spacing: 2px; text-transform: uppercase; color: #FFB4AC; }
-  .stopx .stx small { font-size: 27px; line-height: 1.22; font-weight: 700; color: #d8d0e6; }
+  .stopx .stx small { font-size: 26px; line-height: 1.18; font-weight: 700; color: #d8d0e6; }
   #sub { position: absolute; left: 56px; right: 56px; top: 1400px; min-height: 120px; padding: 22px 34px; border-radius: 34px; background: #FFFDF6;
          border: 6px solid ${OUTLINE}; box-shadow: 0 14px 0 rgba(0,0,0,.28); color: #241a1a; font-size: 52px; line-height: 1.16; font-weight: 900; text-align: center; opacity: 0; transform-origin: 50% 0; }
   #sub .tail { position: absolute; top: -40px; left: 400px; width: 60px; height: 44px; }
@@ -196,22 +197,15 @@ export function table3dPageHtml(o: Page3dInput): string {
   <div id="heads">${heads.map((h, i) => (h ? headlineHtml(h, i) : "")).join("")}</div>
   <div id="stops">${lines.map((l, i) => (l.stop && l.pop != null ? stopHtml(i, l.stop) : "")).join("")}</div>
   <div id="sub"><svg class="tail" viewBox="0 0 60 44"><path d="M6,44 L30,4 L54,44" fill="#FFFDF6" stroke="${OUTLINE}" stroke-width="6" stroke-linejoin="round"/></svg><div class="txt"></div></div>
-  <div id="hidden">${s.cards.map((_, i) => `<img data-card="${i}" alt="">`).join("")}</div>
+
 <script>
-  // detailKit: Textzeilen der Karten finden (analyze), Schrift einpassen (fitText)
-  const TOTAL = ${total};
-  const BEATS = [];
-  const BG_OF = [];
-  const CARDS = ${cardsJson(infos)};
-  const SRC = ${JSON.stringify(s.cards.map((_, i) => `/card/${i}`))};
-  const ZOOM_AT = 1, ZOOM_DUR = 1, HL_AT = 1, HL_DUR = 1;
-  const clamp = (x) => Math.max(0, Math.min(1, x));
-  const easeIn = (t) => t * t * t;
-  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
-  const easeOutBack = (t) => { const c = 1.6; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
-  ${DETAIL_JS}
-  window.analyzeCard = (i) => analyze(document.querySelector('#hidden img[data-card="' + i + '"]'), CARDS[i]);
-  window.fitAllText = fitText;
+  /** Schrift verkleinern, bis der Text in sein Feld passt (wie detailKit) */
+  window.fitAllText = () => document.querySelectorAll(".fit, .fit1").forEach((el) => {
+    let fs = +el.dataset.max; const min = +el.dataset.min || 24;
+    el.style.fontSize = fs + "px";
+    const over = () => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+    while (fs > min && over()) { fs -= 2; el.style.fontSize = fs + "px"; }
+  });
   window.SPEC = ${JSON.stringify(spec)};
 </script>
 <script type="importmap">{"imports":{"three":"/a/vendor/three.module.js","three/fxaa":"/a/vendor/FXAAShader.js"}}</script>

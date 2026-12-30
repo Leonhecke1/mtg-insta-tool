@@ -11,3 +11,14 @@
 | Card images and text | fetched from Scryfall at render time | Wizards of the Coast Fan Content Policy | Same as the other reels |
 
 No animation library is used: all motion is computed per frame in plain JS (deterministic, seekable).
+
+# Additional licenses (3D table reel, style "table3d")
+
+| What | Where | License | Notes |
+|---|---|---|---|
+| three.js r188 (`three.module.js`, `three.core.js`) | `assets/table3d/vendor/` (vendored, ~2.2 MB) | MIT, (c) 2010-2026 three.js authors (`assets/table3d/vendor/LICENSE`) | Loaded from the local render server, no CDN/network at render time |
+| FXAAShader.js (three.js examples) | `assets/table3d/vendor/FXAAShader.js` | MIT (three.js) | FXAA after Jasper Flick / NVIDIA white paper, port by Dave Hoskins |
+| Chibi characters "Wren" (ranger) and "Arlo" (wizard), room, props, card back | `assets/table3d/js/*.js` | Own work (part of this repo) | Built procedurally from primitives in code (no models, no textures from elsewhere), not modelled on any existing character or franchise |
+| Card back design | `assets/table3d/js/cards.js` | Own work | Deliberately NOT the official Magic card back (trademark) |
+
+No VRM/glTF avatars or animation libraries are used: all character motion (gestures via IK, nods, blinks, lip sync) is computed per frame in plain JS.

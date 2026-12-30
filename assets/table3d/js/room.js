@@ -12,7 +12,9 @@ export function buildRoom(scene, SPEC) {
   scene.fog = new THREE.Fog("#1a1222", 6.5, 14);
 
   // --- Licht ---
-  const hemi = new THREE.HemisphereLight("#ffe4c4", "#3a2a4e", 1.25);
+  // nur zwei Lichter (Software-GL ist fuellratenbegrenzt): Himmel/Boden + Lampe mit Schatten;
+  // Randlicht macht das Toon-Material selbst, der Hintergrund ist unbeleuchtet mit eingebackenem Licht
+  const hemi = new THREE.HemisphereLight("#ffe6cc", "#4a3660", 1.55);
   scene.add(hemi);
   const lamp = new THREE.SpotLight("#ffd29a", 38, 9, 0.95, 0.75, 1.6);
   lamp.position.set(0, 3.1, -0.35);
@@ -26,10 +28,7 @@ export function buildRoom(scene, SPEC) {
   lamp.shadow.radius = 4;
   scene.add(lamp, lamp.target);
   out.lamp = lamp;
-  const rim = new THREE.DirectionalLight("#8fb4ff", 1.1);
-  rim.position.set(-2.5, 3, -4);
-  scene.add(rim);
-  const fill = new THREE.DirectionalLight("#ffe8d0", 0.55);
+  const fill = new THREE.DirectionalLight("#ffe8d0", 0.45);
   fill.position.set(0.8, 2.2, 4);
   scene.add(fill);
 
@@ -115,6 +114,13 @@ export function buildRoom(scene, SPEC) {
     gr.addColorStop(1, "#3a2846");
     g.fillStyle = gr;
     g.fillRect(0, 0, W, H);
+    // eingebackener Lichtkegel der Lampe
+    const lg = g.createRadialGradient(W / 2, H * 0.62, 20, W / 2, H * 0.62, W * 0.55);
+    lg.addColorStop(0, "rgba(255,190,120,.34)");
+    lg.addColorStop(0.5, "rgba(255,160,100,.12)");
+    lg.addColorStop(1, "rgba(255,160,100,0)");
+    g.fillStyle = lg;
+    g.fillRect(0, 0, W, H);
     // Tapete: feine Rauten
     g.strokeStyle = "rgba(255,220,180,.05)";
     g.lineWidth = 3;
@@ -125,7 +131,7 @@ export function buildRoom(scene, SPEC) {
     g.fillStyle = "rgba(255,210,170,.12)";
     g.fillRect(0, H * 0.78, W, 6);
   });
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(9, 6), new THREE.MeshToonMaterial({ map: wallTex, gradientMap: toon("#fff").gradientMap }));
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(9, 6), new THREE.MeshBasicMaterial({ map: wallTex }));
   wall.position.set(0, 1.6, -3.0);
   wall.receiveShadow = true;
   scene.add(wall);
@@ -178,7 +184,7 @@ export function buildRoom(scene, SPEC) {
 
   // Regal mit Buechern und Deckboxen hinter den Figuren
   const shelf = new THREE.Group();
-  const plank = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.07, 0.35), toon("#5b3622"));
+  const plank = new THREE.Mesh(bakedBox(2.4, 0.07, 0.35), bakedMat("#6b4028"));
   shelf.add(plank);
   const r = rng(5);
   const bookCols = ["#8e3b46", "#3d5a8a", "#c7973c", "#46744f", "#6b4a8a", "#b4573a", "#2f6f73"];
@@ -186,7 +192,7 @@ export function buildRoom(scene, SPEC) {
   while (x < 1.1) {
     const bw = 0.06 + r() * 0.07, bh = 0.26 + r() * 0.16;
     const box = r() < 0.18;
-    const b = new THREE.Mesh(new THREE.BoxGeometry(box ? 0.2 : bw, box ? 0.24 : bh, box ? 0.24 : 0.26), toon(bookCols[Math.floor(r() * bookCols.length)]));
+    const b = new THREE.Mesh(bakedBox(box ? 0.2 : bw, box ? 0.24 : bh, box ? 0.24 : 0.26), bakedMat(bookCols[Math.floor(r() * bookCols.length)]));
     b.position.set(x + (box ? 0.1 : bw / 2), (box ? 0.24 : bh) / 2 + 0.035, 0);
     if (!box && r() < 0.15) b.rotation.z = 0.25;
     shelf.add(b);
@@ -242,4 +248,22 @@ export function buildRoom(scene, SPEC) {
   scene.add(counter);
 
   return out;
+}
+
+/** Box mit eingebackener Schattierung (Vertexfarben: oben hell, vorne mittel, Seiten dunkel) */
+function bakedBox(w, h, d) {
+  const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+  const n = g.attributes.normal, cols = [];
+  for (let i = 0; i < n.count; i++) {
+    const ny = n.getY(i), nz = n.getZ(i), nx = n.getX(i);
+    const k = ny > 0.5 ? 1.0 : nz > 0.5 ? 0.78 : Math.abs(nx) > 0.5 ? 0.52 : 0.4;
+    cols.push(k, k, k);
+  }
+  g.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+  return g;
+}
+const bakedCache = new Map();
+function bakedMat(color) {
+  if (!bakedCache.has(color)) bakedCache.set(color, new THREE.MeshBasicMaterial({ color, vertexColors: true }));
+  return bakedCache.get(color);
 }

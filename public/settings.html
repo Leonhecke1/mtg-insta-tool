@@ -109,6 +109,7 @@
           <option value="detail" data-hint="Zoom auf den Kartentext, Voraussetzungen, Loop-Zähler.">Detail (Standard)</option>
           <option value="classic" data-hint="Eine Karte groß, Untertitel.">Klassisch (alt)</option>
           <option value="table" data-hint="Zwei Figuren am Spieltisch erklären die Combo, bei jedem Reel.">Tisch (immer)</option>
+          <option value="table3d" data-hint="Zwei 3D-Figuren am Spieltisch erklären die Combo, bei jedem Reel (Rendern dauert länger).">Tisch 3D (immer)</option>
         </select>
         <span class="hint" id="h_comboReelStyle"></span>
       </div>
@@ -118,6 +119,7 @@
           <option value="detail" data-hint="Ca. 20 s, Engine-Hook, Zoom auf Commander und Engine-Karten.">Detail (Standard)</option>
           <option value="classic" data-hint="Alle Szenen, die Länge kommt aus „Reel-Länge“.">Klassisch (alt)</option>
           <option value="table" data-hint="Zwei Figuren am Spieltisch erklären das Deck, bei jedem Reel.">Tisch (immer)</option>
+          <option value="table3d" data-hint="Zwei 3D-Figuren am Spieltisch erklären das Deck, bei jedem Reel (Rendern dauert länger).">Tisch 3D (immer)</option>
         </select>
         <span class="hint" id="h_deckReelStyle"></span>
       </div>
@@ -125,6 +127,14 @@
         <label for="s_tableReelShare">Anteil Tisch-Reels (%)</label>
         <input type="number" inputmode="numeric" id="s_tableReelShare" min="0" max="100" step="5">
         <span class="hint">Zwei Figuren am Spieltisch erklären Combo bzw. Deck. Gilt für Combo- und Deck-Reels, fest je Combo bzw. Commander.</span>
+      </div>
+      <div class="field">
+        <label for="s_tableReelVariant">Tisch-Reels (Anteil) als</label>
+        <select id="s_tableReelVariant">
+          <option value="3d">3D (Standard)</option>
+          <option value="2d">2D (gezeichnet)</option>
+        </select>
+        <span class="hint">Welche Variante die Tisch-Reels aus dem Anteil oben bekommen.</span>
       </div>
     </div>
   </details>
@@ -300,6 +310,7 @@ function renderAuto(s) {
   $("s_comboReelStyle").value = s.comboReelStyle || "detail";
   $("s_deckReelStyle").value = s.deckReelStyle || "detail";
   $("s_tableReelShare").value = s.tableReelShare ?? 30;
+  $("s_tableReelVariant").value = s.tableReelVariant || "3d";
   $("s_newsEnabled").checked = s.newsEnabled;
   $("s_newsAutoDraft").checked = s.newsAutoDraft;
   $("s_newsPush").checked = s.newsPush;
@@ -345,7 +356,7 @@ $("saveAuto").onclick = async () => {
   const body = {
     dailyDecks: $("s_dailyDecks").checked, story: $("s_story").checked, autoHideSpam: $("s_autoHideSpam").checked,
     autoReply: $("s_autoReply").checked, lookaheadDays: +$("s_lookaheadDays").value, budgetMaxEur: +$("s_budgetMaxEur").value,
-    archidektOwnUsername: $("s_archidektOwnUsername").value, reelLength: $("s_reelLength").value, comboReelStyle: $("s_comboReelStyle").value, deckReelStyle: $("s_deckReelStyle").value, tableReelShare: +$("s_tableReelShare").value, schedule,
+    archidektOwnUsername: $("s_archidektOwnUsername").value, reelLength: $("s_reelLength").value, comboReelStyle: $("s_comboReelStyle").value, deckReelStyle: $("s_deckReelStyle").value, tableReelShare: +$("s_tableReelShare").value, tableReelVariant: $("s_tableReelVariant").value, schedule,
     newsEnabled: $("s_newsEnabled").checked, newsAutoDraft: $("s_newsAutoDraft").checked, newsPush: $("s_newsPush").checked,
     newsIntervalHours: +$("s_newsIntervalHours").value, spoilerMin: +$("s_spoilerMin").value,
     newsFeeds: $("s_newsFeeds").value.split("\n").map((x) => x.trim()).filter(Boolean),

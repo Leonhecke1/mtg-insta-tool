@@ -631,8 +631,8 @@ app.post("/api/plan/convert-drafts", (_req, res) => {
  * Body: { url?: Spellbook-Link oder ID (leer = automatisch neue Combo), scheduledAt, force? }
  */
 /** Reel-Stil aus einer Anfrage: "detail" | "table" | "classic", sonst undefined (= automatisch) */
-function reelStyleFrom(v: unknown): "classic" | "detail" | "table" | undefined {
-  return v === "classic" || v === "detail" || v === "table" ? v : undefined;
+function reelStyleFrom(v: unknown): "classic" | "detail" | "table" | "table3d" | undefined {
+  return v === "classic" || v === "detail" || v === "table" || v === "table3d" ? v : undefined;
 }
 
 app.post("/api/queue/combo", (req, res) => {

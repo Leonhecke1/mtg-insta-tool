@@ -23,6 +23,9 @@ export function makeFace(cfg) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
+  // keine Mipmaps: die Textur wird fast jedes Bild neu hochgeladen
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
   let last = "";
 
   function eye(cx, cy, side, s) {

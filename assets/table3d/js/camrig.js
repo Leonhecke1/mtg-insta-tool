@@ -19,8 +19,8 @@ export function makeCamRig(ctx) {
     let pos, look, fov;
     switch (s.kind) {
       case "estab":
-        pos = V(lerp(-0.25, 0.15, e), lerp(2.55, 2.2, e), lerp(3.7, 3.25, e));
-        look = V(0, lerp(0.62, 0.66, e), -0.75);
+        pos = V(lerp(-0.2, 0.12, e), lerp(2.05, 1.9, e), lerp(4.0, 3.6, e));
+        look = V(0, lerp(0.72, 0.76, e), -0.8);
         fov = 46;
         break;
       case "two":
@@ -30,8 +30,9 @@ export function makeCamRig(ctx) {
         break;
       case "single": {
         const hx = headX[s.who], sg = Math.sign(hx);
-        pos = V(hx * 0.18 - sg * 0.32 + lerp(-0.04, 0.04, e) * sg, 1.42, lerp(1.25, 1.1, e));
-        look = V(hx * 0.9, hasHead ? 1.12 : 0.95, -1.25);
+        // nah auf die Figur, leicht von der Seite der anderen Figur; Kopf im oberen Drittel
+        pos = V(hx * 0.55 - sg * 0.35 + lerp(-0.04, 0.04, e) * sg, 1.38, lerp(1.95, 1.75, e));
+        look = V(hx * 0.97, hasHead ? 0.98 : 0.86, -1.3);
         fov = 40;
         break;
       }
@@ -53,8 +54,9 @@ export function makeCamRig(ctx) {
       }
       case "cardStop": {
         const h = ctx.holdPos(t, s.card);
-        pos = h.clone().add(V(0, -0.1, lerp(2.45, 2.3, e)));
-        look = h.clone().add(V(0, -0.56, 0));
+        // Karte zwischen "HOW TO STOP IT" (oben) und den Antwort-Zeilen (ab ~53 % der Hoehe)
+        pos = h.clone().add(V(0, -0.22, lerp(3.0, 2.9, e)));
+        look = h.clone().add(V(0, -0.5, 0));
         fov = 46;
         break;
       }
@@ -64,8 +66,8 @@ export function makeCamRig(ctx) {
         fov = 46;
         break;
       case "result":
-        pos = V(0, lerp(1.0, 1.2, e), lerp(3.35, 3.85, e));
-        look = V(0, 1.02, -0.9);
+        pos = V(0, lerp(1.15, 1.3, e), lerp(2.85, 3.25, e));
+        look = V(0, 0.98, -0.9);
         fov = 46;
         break;
       case "cta":

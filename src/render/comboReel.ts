@@ -17,6 +17,7 @@ import { audioArgs, LAND, STYLE_HTML, STYLE_JS, styleCss, videoEncodeArgs } from
 import { getSettings } from "../settings/appSettings";
 import { buildDetailComboReel } from "./comboReelDetail";
 import { buildTableComboReel, useTableFormat } from "./tableReel";
+import { autoTableStyle, buildTable3dComboReel } from "./table3dReel";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const ffmpegPath: string | null = require("ffmpeg-static");
@@ -470,7 +471,7 @@ function pageHtml(c: Combo, beats: TimedBeat[], total: number, hookScreen: strin
 </script></body></html>`;
 }
 
-export type ComboReelStyle = "classic" | "detail" | "table";
+export type ComboReelStyle = "classic" | "detail" | "table" | "table3d";
 
 type Voice = { file: string; seconds: number } | null;
 
@@ -564,8 +565,9 @@ export async function buildComboReel(
 ): Promise<{ video: string; cover: string | null }> {
   if (!ffmpegPath) throw new Error("ffmpeg-static binary not available on this platform");
   // Tisch-Format (tableReel.ts): ausdruecklich gewaehlt, oder fuer tableReelShare % der Combos
-  const style = opts.style ?? (useTableFormat(c.id) ? "table" : getSettings().comboReelStyle);
+  const style = opts.style ?? (useTableFormat(c.id) ? autoTableStyle() : getSettings().comboReelStyle);
   if (style === "table") return buildTableComboReel(c, onProgress);
+  if (style === "table3d") return buildTable3dComboReel(c, onProgress);
   if (style === "detail") return buildDetailComboReel(c, onProgress);
   const dir = path.join(config.outDir, "combos", c.id.replace(/[^\w-]/g, "_"));
   fs.mkdirSync(dir, { recursive: true });

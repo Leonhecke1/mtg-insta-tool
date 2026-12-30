@@ -300,3 +300,17 @@ Log je Tisch-Reel: `[table] Stimmen: engine=kokoro A=af_heart B=am_michael`.
 - Ob Reels sich bewegen und ob Ton da ist
 - Ob doppelte Entwürfe gefunden wurden und woher sie kamen
 - Ob der Branch nach `main` gemergt werden soll (nur auf Leons Ansage)
+
+## 10. 3D-Tisch-Reel (Stil `table3d`, Einstellung „Tisch-Reels (Anteil) als: 3D“)
+
+- Rendert mit headless Chrome (Puppeteer) + **Software-WebGL**, keine GPU nötig. Standard-Schalter:
+  `--disable-gpu --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`.
+  Überschreiben per `.env`: `TABLE3D_GL_ARGS="..."` (Leerzeichen-getrennt).
+- [ ] Erster Test: in der Queue „Combo-Reel“ mit Reel-Stil „Tisch 3D“ anlegen, Log-Zeile `[table3d] combo …: … s Rendern (… ms/Bild)` notieren.
+  Auf dem Laptop (Windows, SwiftShader): siehe Commit-Nachricht / Bericht; auf 4 vCPU grob das 2-3-fache erwarten.
+- [ ] Auf Linux zusätzlich **llvmpipe (Mesa)** gegen SwiftShader messen (oft schneller auf vielen Kernen):
+  `sudo apt install -y libgl1-mesa-dri libegl1` und dann `TABLE3D_GL_ARGS="--use-gl=angle --use-angle=gl --ignore-gpu-blocklist"`
+  (oder `--use-gl=egl`). Im Log steht die ms/Bild-Zahl; schnellere Variante in der `.env` lassen.
+- [ ] Startet die Szene nicht („3D-Szene startet nicht: …“): meist fehlt WebGL. Dann Schalter oben prüfen; notfalls
+  Einstellung „Tisch-Reels als“ auf **2D** stellen (Rückfall ohne WebGL).
+- Benötigt keine weiteren Pakete; three.js liegt in `assets/table3d/vendor/` (der Ordner `assets/` muss mit deployt werden).

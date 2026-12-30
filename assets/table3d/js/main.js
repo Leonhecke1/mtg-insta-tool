@@ -11,18 +11,19 @@ import { makeOverlay } from "./overlay.js";
 
 const SPEC = window.SPEC;
 const q = new URLSearchParams(location.search);
-const AA = q.get("aa") || "fxaa";
+// Kantenglaettung: MSAA (Standard; in SwiftShader so teuer wie FXAA, glaettet aber die Konturen sauberer), fxaa oder none
+let AA = q.get("aa") || "msaa";
 
 let resolveReady, rejectReady;
 const ready = new Promise((res, rej) => { resolveReady = res; rejectReady = rej; });
 window.assetsReady = () => ready;
 
-const renderer = new THREE.WebGLRenderer({ antialias: AA === "msaa", preserveDrawingBuffer: true, powerPreference: "high-performance" });
+const renderer = new THREE.WebGLRenderer({ antialias: AA === "msaa", preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
 renderer.setSize(SPEC.W, SPEC.H, false);
 renderer.domElement.id = "gl";
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.0;
@@ -31,19 +32,13 @@ document.body.insertBefore(renderer.domElement, document.body.firstChild);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(44, SPEC.W / SPEC.H, 0.05, 30);
 
-// --- Nachbearbeitung ---
+// --- Nachbearbeitung: Szene (HDR) -> Tonwert "Neutral" + sRGB (8 bit) -> FXAA.
+// (Ein einziger Durchgang mit FXAA direkt auf dem HDR-Bild war in SwiftShader langsamer.)
 const rt = new THREE.WebGLRenderTarget(SPEC.W, SPEC.H, { type: THREE.HalfFloatType, depthBuffer: true });
-const rt2 = new THREE.WebGLRenderTarget(SPEC.W, SPEC.H, { type: THREE.UnsignedByteType, depthBuffer: false });
 const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-const quadGeo = new THREE.PlaneGeometry(2, 2);
-const outputMat = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: null }, exposure: { value: 1.0 } },
-  vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
-  fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float exposure; varying vec2 vUv;
+const TONE = `
     vec3 neutral(vec3 color) {
       const float S = 0.76; const float D = 0.15;
-      color *= exposure;
       float x = min(color.r, min(color.g, color.b));
       float off = x < 0.08 ? x - 6.25 * x * x : 0.04;
       color -= off;
@@ -56,19 +51,26 @@ const outputMat = new THREE.ShaderMaterial({
       return mix(color, vec3(np), g);
     }
     vec3 srgb(vec3 c) { c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
-    void main() { vec3 c = texture2D(tDiffuse, vUv).rgb; gl_FragColor = vec4(srgb(neutral(c)), 1.0); }`,
+`;
+const VERT = "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
+const rt2 = new THREE.WebGLRenderTarget(SPEC.W, SPEC.H, { type: THREE.UnsignedByteType, depthBuffer: false });
+const toneMat = new THREE.ShaderMaterial({
+  uniforms: { tDiffuse: { value: rt.texture } },
+  vertexShader: VERT,
+  fragmentShader: "uniform sampler2D tDiffuse; varying vec2 vUv;\n" + TONE + "void main() { gl_FragColor = vec4(srgb(neutral(texture2D(tDiffuse, vUv).rgb)), 1.0); }",
   depthTest: false,
   depthWrite: false,
 });
 const fxaaMat = new THREE.ShaderMaterial({
   uniforms: THREE.UniformsUtils.clone(FXAAShader.uniforms),
-  vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+  vertexShader: VERT,
   fragmentShader: FXAAShader.fragmentShader,
   depthTest: false,
   depthWrite: false,
 });
 fxaaMat.uniforms.resolution.value.set(1 / SPEC.W, 1 / SPEC.H);
-const quad = new THREE.Mesh(quadGeo, outputMat);
+fxaaMat.uniforms.tDiffuse.value = rt2.texture;
+const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), toneMat);
 const quadScene = new THREE.Scene();
 quadScene.add(quad);
 
@@ -76,12 +78,10 @@ function draw() {
   if (AA === "fxaa") {
     renderer.setRenderTarget(rt);
     renderer.render(scene, camera);
-    quad.material = outputMat;
-    outputMat.uniforms.tDiffuse.value = rt.texture;
+    quad.material = toneMat;
     renderer.setRenderTarget(rt2);
     renderer.render(quadScene, quadCam);
     quad.material = fxaaMat;
-    fxaaMat.uniforms.tDiffuse.value = rt2.texture;
     renderer.setRenderTarget(null);
     renderer.render(quadScene, quadCam);
   } else {
@@ -91,15 +91,21 @@ function draw() {
 }
 
 async function init() {
+  const T0 = performance.now();
+  const mark = (m) => console.log("init " + m + " " + Math.round(performance.now() - T0) + " ms");
   const TL = makeTimeline(SPEC);
   const ctx = { SPEC, TL };
   buildRoom(scene, SPEC);
+  mark("room");
   const cards = await buildCards(scene, ctx);
+  mark("cards");
   Object.assign(ctx, { slotPos: cards.slotPos, cardPos: cards.cardPos, holdPos: cards.holdPos, textTarget: cards.textTarget, deckPos: cards.deckPos });
   const rig = makeCamRig(ctx);
   ctx.camPos = rig.camPos;
   const chars = buildCharacters(scene, ctx);
+  mark("chars");
   const overlay = makeOverlay(ctx);
+  window.__debug = { chars, cards, rig, scene, camera, renderer, setAA: (v) => (AA = v) };
   await document.fonts.ready;
   window.fitAllText();
   const v = new THREE.Vector3();
@@ -121,9 +127,12 @@ async function init() {
     return renderer.info.render.triangles;
   };
   // Shader kompilieren / Texturen hochladen, damit das erste Bild nicht haengt
+  mark("fonts");
   window.renderAt(0);
+  mark("first frame");
   window.renderAt(Math.min(SPEC.total - 0.1, 3));
   window.renderAt(0);
+  mark("warm");
   window.glInfo = (() => { const g = renderer.getContext(); const d = g.getExtension("WEBGL_debug_renderer_info"); return d ? g.getParameter(d.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER); })();
 }
 
