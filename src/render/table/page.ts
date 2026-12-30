@@ -236,13 +236,26 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
   const easeOut = (t) => 1 - Math.pow(1 - t, 3);
   const easeOutBack = (t) => { const c = 1.6; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
   const lerp = (a, b, k) => a + (b - a) * k;
+  // Wackeln beim Aufprall: ~7 und ~5,5 Hz. (Vorher 95/77 rad/s = 15/12 Hz: bei 30 Bildern/s an der
+  // Nyquist-Grenze -> das Bild sprang nur abwechselnd links/rechts, Flackern statt Wackeln.)
+  const SHAKE_X = 44, SHAKE_Y = 35;
   ${DETAIL_JS}
   document.querySelectorAll("image.tci").forEach((im) => im.setAttribute("href", SRC[+im.dataset.src]));
 
   const lineAt = (t) => { for (let i = LINES.length - 1; i >= 0; i--) if (t >= LINES[i].start) return i; return 0; };
   const hsh = (k) => { let x = Math.sin(k * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-  /** Mittelwert ueber die letzten 0,25 s: weiche Uebergaenge ohne Zustand (Bild fuer Bild reproduzierbar) */
-  const smooth = (fn, t, span = 0.25, n = 6) => { let s = 0; for (let k = 0; k < n; k++) s += fn(t - (span * k) / (n - 1)); return s / n; };
+  /**
+   * Gewichteter Mittelwert ueber die letzten span Sekunden: weiche Uebergaenge ohne Zustand
+   * (Bild fuer Bild reproduzierbar). Abtastung im 1/60-s-Raster mit Hann-Gewichten: ein Sprung
+   * in fn wird so zu einer S-Kurve, die sich in JEDEM Bild ein Stueck bewegt. (Frueher 5-6
+   * gleich gewichtete Proben -> Treppe, z. B. Kameraschwenk in 6 Rucken alle 3 Bilder.)
+   */
+  const smooth = (fn, t, span = 0.25) => {
+    const n = Math.max(4, Math.round(span * 60));
+    let s = 0, wsum = 0;
+    for (let k = 0; k <= n; k++) { const w = Math.sin(Math.PI * (k + 0.5) / (n + 1)); s += fn(t - (span * k) / n) * w * w; wsum += w * w; }
+    return s / wsum;
+  };
 
   // --- Wer spricht, welche Mundform ---
   function speakingAt(who, t) {
@@ -251,14 +264,22 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
     const lt = t - l.start - 0.1;
     return lt >= 0 && lt <= l.voice ? 1 : 0;
   }
-  function mouthAt(who, t) {
+  /** Mundform + seit wann sie gilt (fuer die kurze Ueberblendung zwischen zwei Formen) */
+  function mouthCue(who, t) {
     const i = lineAt(t), l = LINES[i];
-    if (l.who !== who) return "X";
+    if (l.who !== who) return { m: "X", from: l.start };
     const cues = MOUTH[i];
-    if (cues && cues.length) { for (const c of cues) if (t >= c[0] && t < c[1]) return c[2]; return "X"; }
+    if (cues && cues.length) {
+      for (const c of cues) if (t >= c[0] && t < c[1]) return { m: c[2], from: c[0] };
+      const last = cues[cues.length - 1];
+      return { m: "X", from: t >= last[1] ? last[1] : l.start };
+    }
     // ohne Stimme/Mundformen: einfache Folge, solange die Zeile laeuft
-    return speakingAt(who, t) ? ["C", "B", "D", "E", "A", "C"][Math.floor(t * 9) % 6] : "X";
+    return speakingAt(who, t) ? { m: ["C", "B", "D", "E", "A", "C"][Math.floor(t * 9) % 6], from: Math.floor(t * 9) / 9 } : { m: "X", from: l.start };
   }
+  const mouthAt = (who, t) => mouthCue(who, t).m;
+  /** Ueberblendzeit zwischen zwei Mundformen (s): etwa ein Bild halb/halb statt hartem Wechsel */
+  const MOUTH_XF = 0.05;
   const OPEN = { X: 0, A: 0, B: .35, C: .7, D: 1, E: .6, F: .3, G: .3, H: .6 };
 
   /** 0..1: wie sehr eine grosse Karte gerade im Bild ist (Kamera "Karte") */
@@ -271,16 +292,23 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
   }
 
   // --- Arme: Zwei-Gelenk-IK, Ellbogen immer nach aussen ---
-  function ik(S, T, L1, L2, cx) {
+  function ik(S, T, L1, L2, cx, side) {
     let dx = T.x - S.x, dy = T.y - S.y, d = Math.hypot(dx, dy);
-    const dd = Math.max(Math.abs(L1 - L2) + 1, Math.min(L1 + L2 - 1, d));
-    if (d > dd) { T = { x: S.x + dx / d * dd, y: S.y + dy / d * dd }; dx = T.x - S.x; dy = T.y - S.y; }
+    // Hand nie dichter als 85 px an der Schulter (radial nach aussen geschoben, stetig)
+    const dd = Math.max(Math.abs(L1 - L2) + 1, 85, Math.min(L1 + L2 - 1, d));
+    if (d > 0.01 && d !== dd) { T = { x: S.x + dx / d * dd, y: S.y + dy / d * dd }; dx = T.x - S.x; dy = T.y - S.y; }
     d = dd;
     const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
     const px = S.x + a * dx / d, py = S.y + a * dy / d;
     const e1 = { x: px - h * dy / d, y: py + h * dx / d }, e2 = { x: px + h * dy / d, y: py - h * dx / d };
-    const out = Math.abs(e1.x - cx) + e1.y * .15 > Math.abs(e2.x - cx) + e2.y * .15 ? e1 : e2;
-    return { E: out, T };
+    // Ellbogen nach aussen: welche der beiden Loesungen, als Wert -1..1 (e2..e1)
+    const pref = Math.tanh(((Math.abs(e1.x - cx) + e1.y * .15) - (Math.abs(e2.x - cx) + e2.y * .15)) / 40);
+    // side (zeitlich geglaettet, siehe elbowSide) statt hartem Umspringen zwischen e1 und e2 (sah aus
+    // wie ein ausgekugelter Arm, bis zu 250 px in einem Bild): der Ellbogen gleitet hinueber und
+    // zeigt dabei kurz "zur Kamera" (verkuerzt auf der Linie Schulter-Hand).
+    const sgn = side == null ? pref : side;
+    const out = { x: px - sgn * h * dy / d, y: py + sgn * h * dx / d };
+    return { E: out, T, pref };
   }
 
   /** Handziele (Szene) einer Figur zur Zeit t: [innen, aussen] */
@@ -314,8 +342,23 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
       else if (g === "ask") { gin = { x: X + inw * 165, y: 975 + wob }; gout = { x: X - inw * 150, y: 975 - wob }; }
       else if (g === "present") { gin = { x: X + inw * 215, y: 965 + wob }; }
     }
-    const mix = (r, g) => (g ? { x: lerp(r.x, g.x, w), y: lerp(r.y, g.y, w) } : r);
-    return [mix(restIn, gin), mix(restOut, gout)];
+    // Hand fliegt im Bogen (vom Koerper weg) statt auf gerader Linie: natuerlicher, und sie kommt
+    // nicht dicht an der Schulter vorbei (dort drehte sich der Arm in einem Bild um die Schulter)
+    // Interpolation in Polarkoordinaten um die Schulter (Winkel + Abstand): die Hand schwingt im
+    // Bogen, kuerzester Drehweg (Schulter: X +- Schulterbreite, Hoehe Y+70)
+    const mix = (r, g, shX) => {
+      if (!g) return r;
+      const sy = POS[who].y + 70, ar = Math.atan2(r.y - sy, r.x - shX), ag = Math.atan2(g.y - sy, g.x - shX);
+      let da = ag - ar;
+      while (da > Math.PI) da -= 2 * Math.PI;
+      while (da < -Math.PI) da += 2 * Math.PI;
+      // fast eine halbe Drehung: immer aussen herum (sonst kippt die Richtung bei +-180 Grad von Bild zu Bild)
+      if (Math.abs(da) > 2.6 && Math.cos(ar + da / 2) * (shX - X) < 0) da -= Math.sign(da) * 2 * Math.PI;
+      const a = ar + da * w, rr = lerp(Math.hypot(r.x - shX, r.y - sy), Math.hypot(g.x - shX, g.y - sy), w);
+      return { x: shX + Math.cos(a) * rr, y: sy + Math.sin(a) * rr };
+    };
+    const SW = who === "A" ? 122 : 136;
+    return [mix(restIn, gin, X + inw * SW), mix(restOut, gout, X - inw * SW)];
   }
 
   /** Handhaltung je Hand: "point" (Zeigefinger), "open" (gespreizt), "rest" (locker) */
@@ -360,8 +403,8 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
     s += '<ellipse cx="' + f1(H.x) + '" cy="' + f1(H.y) + '" rx="29" ry="26" transform="rotate(' + f1(ang * 180 / Math.PI) + " " + f1(H.x) + " " + f1(H.y) + ')" fill="' + skin + '" stroke="' + OUT + '" stroke-width="6"/>';
     return s;
   }
-  function armSvg(who, S, T, cx, pose) {
-    const p = PAL[who], r = ik(S, T, 128, 138, cx), E = r.E, H = r.T;
+  function armSvg(who, S, T, cx, pose, elbow) {
+    const p = PAL[who], r = ik(S, T, 128, 138, cx, elbow), E = r.E, H = r.T;
     const ang = Math.atan2(H.y - E.y, H.x - E.x);
     // Unterarm endet am Handgelenk (Manschette), die Hand sitzt davor
     const W = { x: H.x - Math.cos(ang) * 24, y: H.y - Math.sin(ang) * 24 };
@@ -400,16 +443,20 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
     const breath = Math.sin(t * 2.1 + (who === "A" ? 0 : 1.3));
     el.querySelector(".lean").setAttribute("transform", "rotate(" + lean.toFixed(2) + " 0 300) translate(0," + (breath * 1.6).toFixed(2) + ")");
     const g = { gx: smooth((x) => gazeAt(who, x).gx, t, .3), gy: smooth((x) => gazeAt(who, x).gy, t, .3), turn: smooth((x) => gazeAt(who, x).turn, t, .4) };
-    const spk = speakingAt(who, t), m = mouthAt(who, t), open = OPEN[m] || 0;
+    const mc = mouthCue(who, t), m = mc.m;
+    // Sprechen/Zuhoeren als weiche Gewichte (0..1), sonst springt die Kopfhaltung beim Sprecherwechsel
+    const spk = smooth((x) => speakingAt(who, x), t, .3);
     // Kopf: beim Sprechen lebhaft, beim Zuhoeren gelegentlich nicken
     const other = who === "A" ? "B" : "A";
-    const listen = speakingAt(other, t);
-    const nod = listen ? Math.max(0, Math.sin(t * 4.2 + (who === "A" ? 0 : 2))) * Math.max(0, Math.sin(t * 0.9)) : 0;
-    // Betonung: Kopf nickt mit den offenen Silben mit (geglaettete Mundoeffnung), kurzer Ruck bei neuen Silben
-    const openS = spk ? smooth((x) => OPEN[mouthAt(who, x)] || 0, t, .22, 5) : 0;
-    const accent = spk ? open - openS : 0;
+    const listen = smooth((x) => speakingAt(other, x), t, .4);
+    const nod = listen * Math.max(0, Math.sin(t * 4.2 + (who === "A" ? 0 : 2))) * Math.max(0, Math.sin(t * 0.9));
+    // Betonung: Kopf nickt mit den offenen Silben mit. Schnell (0,08 s) minus langsam (0,25 s)
+    // geglaettete Mundoeffnung = kleiner Impuls bei neuen Silben, aber ohne Sprung von Bild zu Bild.
+    const openOf = (x) => OPEN[mouthAt(who, x)] || 0;
+    const open = smooth(openOf, t, .08), openS = smooth(openOf, t, .25);
+    const accent = open - openS;
     const idleTilt = idleNoise(t * .13 + (who === "A" ? 3 : 7)) * 2.2;
-    const rot = (spk ? Math.sin(t * 2.3) * 1.8 + accent * 3 + inw * 2 : inw * 1.5 + Math.sin(t * 0.8) * 1.2) + idleTilt;
+    const rot = lerp(inw * 1.5 + Math.sin(t * 0.8) * 1.2, Math.sin(t * 2.3) * 1.8 + inw * 2, spk) + accent * 3 + idleTilt;
     const hy = breath * 2.5 + nod * 9 + openS * 6 - accent * 3 + g.gy * 6;
     el.querySelector(".head").setAttribute("transform", "rotate(" + rot.toFixed(2) + " 0 -30) translate(" + (g.turn * 6).toFixed(1) + "," + hy.toFixed(1) + ")");
     el.querySelector(".feat").setAttribute("transform", "translate(" + (g.turn * 16).toFixed(1) + "," + (g.gy * 6).toFixed(1) + ")");
@@ -420,23 +467,36 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
     // Augenbrauen: Staunen am Zeilenanfang (Fragen), sonst mit der Stimme
     const i = lineAt(t), l = LINES[i], lt = t - l.start;
     const surprise = l.who === who && (l.gesture === "wait" || l.gesture === "ask" || l.gesture === "cheer") ? clamp(lt / .15) * clamp((1.4 - lt) / .4) : 0;
-    const think = l.who === who && l.gesture === "think" ? 1 : 0;
-    const by = -surprise * 12 - open * 4 - (popW(t) > .5 ? 5 : 0);
-    el.querySelector(".brows").setAttribute("transform", "translate(0," + by.toFixed(1) + ")" + (think ? " rotate(" + (inw * -4) + " 0 -200)" : ""));
+    const think = smooth((x) => { const j = lineAt(x); return LINES[j].who === who && LINES[j].gesture === "think" ? 1 : 0; }, t, .3);
+    const pwB = smooth(popW, t, .25);
+    const by = -surprise * 12 - open * 4 - pwB * 5;
+    el.querySelector(".brows").setAttribute("transform", "translate(0," + by.toFixed(1) + ") rotate(" + (inw * -4 * think).toFixed(2) + " 0 -200)");
     const s = blinkAt(who, t) * (1 + surprise * .12);
     eyes[who].forEach((e) => {
       const cx = +e.dataset.cx, cy = +e.dataset.cy;
       e.setAttribute("transform", "translate(" + cx + "," + cy + ") scale(1," + s.toFixed(3) + ") translate(" + -cx + "," + -cy + ")");
       e.querySelector(".iris").setAttribute("transform", "translate(" + (g.gx * 8).toFixed(1) + "," + (g.gy * 7).toFixed(1) + ")");
     });
-    mouthEls[who].forEach((mm) => { mm.style.display = mm.dataset.m === m ? "" : "none"; });
+    // Mundform: neue Form blendet in MOUTH_XF ueber die alte (statt hart umzuschalten)
+    const since = t - mc.from, prevM = since < MOUTH_XF ? mouthAt(who, mc.from - 0.001) : m;
+    const xf = clamp(since / MOUTH_XF);
+    mouthEls[who].forEach((mm) => {
+      const k = mm.dataset.m;
+      const op = k === m ? (prevM === m ? 1 : .5 + .5 * xf) : k === prevM ? .5 * (1 - xf) : 0;
+      mm.style.display = op > 0.01 ? "" : "none";
+      mm.style.opacity = op >= 1 ? "" : op.toFixed(2);
+    });
     // Schultern (mit dem Oberkoerper gedreht) -> Arme
     const rad = lean * Math.PI / 180, sw = who === "A" ? 122 : 136;
     const sh = (sx) => { const lx = sx, ly = 70 - 300; return { x: X + lx * Math.cos(rad) - ly * Math.sin(rad), y: Y + 300 + lx * Math.sin(rad) + ly * Math.cos(rad) + breath * 1.6 }; };
     // Hand folgt dem Ziel mit leichter Verzoegerung (Nachschwingen statt Robotergriff)
-    const [tin, tout] = [0, 1].map((k) => ({ x: smooth((x) => handTargets(who, x)[k].x, t, .2, 5), y: smooth((x) => handTargets(who, x)[k].y, t, .2, 5) }));
+    const tgt = (k, x) => ({ x: smooth((y) => handTargets(who, y)[k].x, x, .2), y: smooth((y) => handTargets(who, y)[k].y, x, .2) });
+    const [tin, tout] = [tgt(0, t), tgt(1, t)];
+    // Ellbogenseite ueber 0,25 s glaetten (Schulter dafuer ohne Neigung/Atmen, das aendert die Seite nicht)
+    const S0 = [{ x: X + inw * sw, y: Y + 70 }, { x: X - inw * sw, y: Y + 70 }];
+    const elbowSide = (k) => smooth((x) => ik(S0[k], tgt(k, x), 128, 138, X).pref, t, .25);
     const poses = handPoses(who, t);
-    return armSvg(who, sh(inw * sw), tin, X, poses[0]) + armSvg(who, sh(-inw * sw), tout, X, poses[1]);
+    return armSvg(who, sh(inw * sw), tin, X, poses[0], elbowSide(0)) + armSvg(who, sh(-inw * sw), tout, X, poses[1], elbowSide(1));
   }
 
   // --- Karten auf dem Tisch ---
@@ -454,8 +514,8 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
       const glowOn = l.glow && l.glow.includes(k) && l.pop == null;
       const lift = glowOn ? clamp(lt / .2) * clamp((l.dur - lt) / .2) : 0;
       // Karte "hebt ab" (sie fliegt gross nach oben) und liegt wieder da, wenn sie zurueckgeflogen ist
-      const popped = l.pop === k ? clamp((lt - .05) / .12) * clamp((l.dur - lt) / .08) : 0;
-      el.setAttribute("opacity", String(1 - popped * .85));
+      const popped = l.pop === k ? clamp((lt - .05) / .12) * clamp((l.dur - lt) / .2) : 0;
+      el.setAttribute("opacity", String(clamp(p * 5) * (1 - popped * .85)));
       el.setAttribute("transform", "translate(" + x.toFixed(1) + "," + (y - lift * 14).toFixed(1) + ") rotate(" + r.toFixed(2) + ") scale(" + (sc * (1 + lift * .14)).toFixed(3) + ")");
       el.querySelector(".glow").setAttribute("opacity", String(lift));
     });
@@ -469,13 +529,18 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
     const i = lineAt(t), l = LINES[i];
     let hi = -1;
     if (l.pop == null) for (let k = i; k >= 0; k--) { if (LINES[k].pop != null) break; if (LINES[k].head) { hi = k; break; } }
+    // die vorige Ueberschrift blendet in 0,12 s aus, waehrend die neue aufpoppt (statt hartem Schnitt)
+    let prev = -1;
+    if (hi > 0 && t - LINES[hi].start < .12) for (let k = hi - 1; k >= 0; k--) { if (LINES[k].pop != null) break; if (LINES[k].head) { prev = k; break; } }
     headEls.forEach((el) => {
       const k = +el.dataset.h;
+      if (k === prev) { el.style.opacity = String(1 - clamp((t - LINES[hi].start) / .12)); el.style.transform = "scale(1)"; return; }
       if (k !== hi) { el.style.opacity = "0"; return; }
       const lt = t - LINES[k].start;
-      const out = i === k ? clamp((LINES[k].dur - lt) / .2) : 1;
-      const nextPop = LINES[i + 1] && LINES[i + 1].pop != null && i + 1 > k && t > LINES[i].start + LINES[i].dur - .2;
-      el.style.opacity = String(clamp(lt / .12) * (nextPop ? out : 1));
+      // vor einer grossen Karte ausblenden (0,2 s bis Zeilenende), auch wenn die Ueberschrift zu einer frueheren Zeile gehoert
+      const nextPop = LINES[i + 1] && LINES[i + 1].pop != null;
+      const out = nextPop ? clamp((LINES[i].start + LINES[i].dur - t) / .2) : 1;
+      el.style.opacity = String(clamp(lt / .12) * out);
       const sc = .7 + .3 * easeOutBack(clamp(lt / .4));
       el.style.transform = "scale(" + sc.toFixed(3) + ")";
       const inf = el.querySelector(".inf");
@@ -537,7 +602,7 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
     const s = (1 - .3 * pw) * (1 + .012 * Math.sin(t * .37));
     let sx = Math.sin(t * .9) * 4 + bias, sy = Math.cos(t * .7) * 3;
     // Aufprall beim Ergebnis
-    LINES.forEach((l) => { if (l.head === "result") { const d = t - l.start - .35; if (d > 0 && d < .5) { const a = 22 * Math.exp(-d * 9); sx += Math.sin(d * 95) * a; sy += Math.cos(d * 77) * a * .7; } } });
+    LINES.forEach((l) => { if (l.head === "result") { const d = t - l.start - .35; if (d > 0 && d < .5) { const a = 22 * Math.exp(-d * 9); sx += Math.sin(d * SHAKE_X) * a; sy += Math.sin(d * SHAKE_Y) * a * .7; } } });
     // Hook: kurzer Push-in
     let punch = 1 + .05 * (1 - easeOut(clamp(t / .5)));
     // Schluesselmomente: langsamer Push-in beim Ergebnis und bei der Schlussfrage
@@ -578,7 +643,7 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
     const pulse = d > 0 ? 1 + .04 * Math.sin(d * 6) : 1;
     mk.style.opacity = String(p);
     mk.style.transform = "scale(" + (lerp(2.4, 1, e) * pulse).toFixed(3) + ") rotate(" + ((1 - e) * 90).toFixed(1) + "deg)";
-    const shake = d > 0 ? Math.sin(d * 70) * 12 * Math.exp(-d * 8) : 0;
+    const shake = d > 0 ? Math.sin(d * SHAKE_X) * 12 * Math.exp(-d * 8) : 0;
     sec.querySelector(".scw").style.transform = "translateX(" + shake.toFixed(1) + "px) rotate(" + (-2 + shake * .15).toFixed(2) + "deg)";
     sec.querySelector(".red").style.opacity = d > 0 ? (.18 + .4 * Math.exp(-d * 4)).toFixed(3) : "0";
     sec.querySelector(".schip").style.transform = "translateX(-50%) scale(" + (1 + .25 * (1 - easeOut(clamp(lt / .35)))).toFixed(3) + ")";

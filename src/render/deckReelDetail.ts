@@ -345,7 +345,7 @@ export async function prepareDeckDetailReel(deck: Deck, jobDir: string, opts: { 
   for (const dc of script.cards) {
     // Manawert-Karte: Kamera auf die Manakosten oben rechts
     const focus = dc.mv ? { x0: 0.5, x1: 0.95, y0: 0.035, y1: 0.1 } : undefined;
-    infos.push(await cardInfo({ image: dc.card.imageNormal, oracle: dc.card.oracleText, scryfallId: dc.card.scryfallId }, dc.abilities, focus));
+    infos.push(await cardInfo({ image: dc.card.imageNormal, oracle: dc.card.oracleText, scryfallId: dc.card.scryfallId, name: dc.card.name }, dc.abilities, focus));
   }
   const voices = await synthesizeVoices(
     script.beats.map((b) => speakable(b.say)),

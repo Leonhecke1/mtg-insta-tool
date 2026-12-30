@@ -262,7 +262,8 @@ function ordinalTargets(steps: string[], names: string[], abilities: ParsedAbili
         if (!before || !mentions.test(before[0])) continue;
       }
       const which = m[1].toLowerCase();
-      const qual = (m[2] ?? "").toLowerCase();
+      // "Activate Walking Ballista's second ability": gezaehlt werden die aktivierten Faehigkeiten
+      const qual = (m[2] ?? (/\bactivat\w*\s+(?:the\s+)?$/i.test(s.slice(Math.max(0, (m.index ?? 0) - 16), m.index)) ? "activated" : "")).toLowerCase();
       const pool = abilities
         .map((a, i) => ({ a, i }))
         .filter(({ a }) =>
@@ -399,6 +400,16 @@ export function keyAbilities(oracle: string, steps: string[], cardName: string, 
   const best = Math.max(...scored.map((s) => s.score));
   let keep = scored.filter((s) => s.strong || (s.score >= 2.5 && s.score >= best * 0.45));
   if (!keep.length) keep = scored.filter((s) => s.score === best && s.score > -99).slice(0, 1);
+  // Schluesselwort-Zeile, deren Wort eine andere behaltene Faehigkeit selbst vergibt
+  // (Kiki-Jiki: "Haste" vs. "... That token has haste."): der Schritt meint die andere
+  const others = keep.filter((s) => s.a.kind !== "keyword");
+  if (others.length)
+    keep = keep.filter(
+      (s) => s.a.kind !== "keyword" || explicit.has(s.i) || !(s.a.keywords ?? []).every((k) => others.some((o) => new RegExp(`\\b${escRe(k)}\\b`, "i").test(o.a.text)))
+    );
+  // nur deutlich schwaechere Zweitfaehigkeiten weglassen (so wenig markieren wie noetig)
+  const top = Math.max(...keep.map((s) => s.score));
+  keep = keep.filter((s) => s.strong || s.score >= top * 0.6 || keep.length === 1);
   return keep
     .sort((x, y) => y.score - x.score)
     .slice(0, 3)

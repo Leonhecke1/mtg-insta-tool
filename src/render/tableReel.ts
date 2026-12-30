@@ -81,7 +81,7 @@ export async function prepareTable(s: TableScript, dir: string, onProgress: (ste
   fs.mkdirSync(dir, { recursive: true });
   onProgress("Tisch-Reel: Kartenbilder laden", 0.02);
   const infos: CardInfo[] = [];
-  for (const k of s.cards) infos.push(await cardInfo({ image: k.image, oracle: k.oracle }, k.abilities));
+  for (const k of s.cards) infos.push(await cardInfo({ image: k.image, oracle: k.oracle, name: k.name }, k.abilities));
   const voices = await synthesizeDialogue(
     s.lines.map((l) => ({ text: l.say, who: l.who })),
     dir,
