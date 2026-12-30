@@ -13,45 +13,56 @@
 <title>Profil · floating.mana</title>
 <link rel="stylesheet" href="/style.css" />
 <style>
-  header.top { position: sticky; top: 0; z-index: 10; background: #F4EFE4; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; border-bottom: 1px solid #E2D9C6; }
-  header.top h1 { margin: 0; font-size: 20px; font-weight: 600; }
-  header.top .sub { font-size: 13px; color: #7A7263; }
-  .wrap { max-width: 720px; margin: 0 auto; padding: 12px 16px 24px; }
-  .card { background: #fff; border: 1px solid #E2D9C6; border-radius: 16px; padding: 14px; margin-bottom: 12px; }
-  .card h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
-  .muted { color: #7A7263; font-size: 13px; }
+  /* Seiten-Layout (Komponenten kommen aus style.css, siehe DESIGN.md) */
   .head { display: flex; gap: 14px; align-items: center; }
-  .head img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; background: #EDE5D3; flex: none; }
+  .head img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; background: var(--soft); flex: none; }
+  .head > div { min-width: 0; }
   .head .n { font-weight: 700; font-size: 16px; }
+  .head .n .muted { font-weight: 400; }
   .head .bio { white-space: pre-line; font-size: 14px; margin-top: 4px; }
   .score { display: flex; align-items: baseline; gap: 10px; }
-  .score b { font-size: 48px; font-weight: 900; line-height: 1; }
-  .meter { height: 10px; border-radius: 5px; background: #EDE5D3; overflow: hidden; margin-top: 8px; }
-  .meter i { display: block; height: 100%; background: #6BA368; }
-  .row { padding: 10px 0; border-top: 1px solid #F1EBDD; }
-  .row:first-of-type { border-top: 0; }
-  .row .t { display: flex; justify-content: space-between; gap: 10px; font-size: 15px; font-weight: 600; }
-  .row .p { flex: none; font-variant-numeric: tabular-nums; }
-  .row .p.low { color: #A23B2A; } .row .p.mid { color: #9A6B00; } .row .p.ok { color: #2F6B3A; }
-  .row .d { font-size: 13px; color: #5c5446; margin-top: 3px; }
-  .row details { margin-top: 4px; font-size: 13px; color: #7A7263; }
-  .row select { font: inherit; font-size: 16px; width: 100%; margin-top: 6px; padding: 10px; border: 1px solid #D5CBB5; border-radius: 10px; background: #fff; }
-  .tag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; background: #EDE5D3; color: #7A7263; margin-left: 6px; vertical-align: middle; }
-  .copy { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
-  .copy code { flex: 1; min-width: 0; white-space: pre-line; background: #F4EFE4; padding: 8px 10px; border-radius: 10px; font-family: inherit; font-size: 14px; overflow-wrap: anywhere; }
-  .copy button { flex: none; font: inherit; font-size: 14px; min-height: 40px; padding: 6px 12px; border-radius: 10px; border: 1px solid #1F1D18; background: #fff; }
-  .pins { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
-  .pins a { text-decoration: none; color: inherit; font-size: 12px; }
-  .pins img { width: 100%; aspect-ratio: 4/5; object-fit: cover; border-radius: 10px; background: #EDE5D3; display: block; }
-  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-  .stat { background: #F4EFE4; border-radius: 12px; padding: 10px; }
-  .stat b { display: block; font-size: 22px; font-weight: 800; }
-  .err { color: #A23B2A; }
+  .score b { font-size: var(--fs-display); font-weight: 700; line-height: 1; }
+  .meter { height: 10px; border-radius: var(--r-pill); background: var(--soft); overflow: hidden; margin-top: var(--sp-2); }
+  .meter i { display: block; height: 100%; background: var(--success-dot); }
+  .card > h2 + .card-row, .card > h2 + .small + .card-row { border-top: 0; }
+  .card > h2 + .card-row { padding-top: 0; }
+  .card-row .t { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-size: 15px; font-weight: 600; line-height: 1.35; }
+  .card-row .t > span:first-child { min-width: 0; }
+  .card-row .p { flex: none; font-variant-numeric: tabular-nums; }
+  .card-row .t .pill { margin-top: 4px; }
+  .card-row .d { font-size: 14px; color: var(--ink-2); margin-top: 4px; line-height: 1.4; }
+  .card-row select { margin-top: var(--sp-2); }
+  .card-row details { font-size: 14px; color: var(--muted); }
+  .card-row summary {
+    display: flex; align-items: center; gap: 6px; min-height: var(--tap);
+    cursor: pointer; list-style: none; touch-action: manipulation; color: var(--ink-2);
+  }
+  .card-row summary::-webkit-details-marker { display: none; }
+  .card-row summary::before {
+    content: ""; flex: none; width: 6px; height: 6px; margin: 0 4px 0 2px;
+    border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+    transform: rotate(-45deg); transition: transform .15s;
+  }
+  .card-row details[open] summary::before { transform: rotate(45deg); }
+  .card-row details > p { margin: 0 0 4px 20px; line-height: 1.4; }
+  .copy { display: flex; gap: var(--sp-2); align-items: center; margin-top: 6px; }
+  .copy code { flex: 1; min-width: 0; white-space: pre-line; background: var(--bg); padding: 8px 10px; border-radius: var(--r-sm); font-family: inherit; font-size: 14px; overflow-wrap: anywhere; }
+  .copy .btn { flex: none; }
+  .label-gap { margin-top: var(--sp-3); }
+  .pins { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); margin-top: 6px; }
+  .pins a { text-decoration: none; color: var(--muted); font-size: 13px; }
+  .pins img { width: 100%; aspect-ratio: 4/5; object-fit: cover; border-radius: var(--r-sm); background: var(--soft); display: block; margin-bottom: 4px; }
+  .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+  .stat { background: var(--bg); border-radius: var(--r-md); padding: 10px; font-size: 14px; color: var(--ink-2); }
+  .stat b { display: block; font-size: 22px; font-weight: 700; color: var(--ink); }
+  .empty h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-lg); font-weight: 600; color: var(--ink); }
+  .empty .hint { max-width: 34em; margin: 0 auto var(--sp-4); font-size: 14px; }
+  .empty code { font-size: 13px; }
 </style>
 </head>
 <body>
-<header class="top"><h1>Profil</h1><div class="sub">Analyse nach /ig-profile (12 Punkte, 100 gesamt)</div></header>
-<div class="wrap" id="root"><div class="card muted">Lade Profil von Instagram …</div></div>
+<header class="page-header"><div class="page-header-inner"><div><h1>Profil</h1><div class="sub">Analyse nach /ig-profile (12 Punkte, 100 gesamt)</div></div></div></header>
+<main class="wrap" id="root"><div class="card muted">Lade Profil von Instagram …</div></main>
 <script src="/nav.js"></script>
 <script>
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -60,12 +71,12 @@ async function api(method, url, body) {
   const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const data = await r.json().catch(() => ({}));
   if (r.status === 401) { location.href = "/login.html?next=/profile.html"; throw new Error("login"); }
-  if (!r.ok) throw new Error(data.error || r.status);
+  if (!r.ok) { const e = new Error(data.error || r.status); e.status = r.status; throw e; }
   return data;
 }
 
 function copyBox(text) {
-  return `<div class="copy"><code>${esc(text)}</code><button type="button" data-copy="${esc(text)}">Kopieren</button></div>`;
+  return `<div class="copy"><code>${esc(text)}</code><button type="button" class="btn btn-sm" data-copy="${esc(text)}">Kopieren</button></div>`;
 }
 
 function render(a) {
@@ -76,68 +87,86 @@ function render(a) {
   const lost = [...a.scores].filter((s) => s.points !== null).sort((x, y) => (y.max - y.points) - (x.max - x.points));
 
   document.getElementById("root").innerHTML = `
-    <div class="card">
+    <section class="card">
       <div class="head">
         ${p.profile_picture_url ? `<img src="${esc(p.profile_picture_url)}" alt="">` : `<img alt="">`}
-        <div><div class="n">${esc(p.name || p.username)} <span class="muted">@${esc(p.username)}</span></div>
+        <div><div class="n break">${esc(p.name || p.username)} <span class="muted small">@${esc(p.username)}</span></div>
           <div class="bio">${esc(p.biography || "")}</div>
-          ${p.website ? `<div class="muted">${esc(p.website)}</div>` : ""}</div>
+          ${p.website ? `<div class="muted small break">${esc(p.website)}</div>` : ""}</div>
       </div>
-    </div>
+    </section>
 
-    <div class="card">
-      <div class="score"><b>${a.total}</b><span>/ 100 Punkte</span></div>
+    <section class="card">
+      <div class="score"><b class="nums">${a.total}</b><span>/ 100 Punkte</span></div>
       <div class="meter"><i style="width:${pct}%"></i></div>
-      <div class="muted" style="margin-top:6px">${missing ? `${missing} Punkt(e) noch nicht eingeschätzt, siehe unten.` : "Vollständig bewertet."} Die meisten Profile landen beim ersten Durchgang bei 30–50.</div>
-    </div>
+      <div class="muted small" style="margin-top:6px">${missing ? `${missing} Punkt(e) noch nicht eingeschätzt, siehe unten.` : "Vollständig bewertet."} Die meisten Profile landen beim ersten Durchgang bei 30–50.</div>
+    </section>
 
-    <div class="card">
+    <section class="card">
       <h2>Bewertung</h2>
       ${a.scores.map((s) => {
-        const cls = s.points === null ? "" : s.points / s.max < 0.5 ? "low" : s.points / s.max < 0.85 ? "mid" : "ok";
+        const cls = s.points === null ? "muted" : s.points / s.max < 0.5 ? "text-danger" : s.points / s.max < 0.85 ? "text-warn" : "text-success";
         const opts = a.manualOptions[s.id];
-        return `<div class="row">
-          <div class="t"><span>${esc(s.label)}<span class="tag">${s.auto ? "automatisch" : "selbst einschätzen"}</span></span>
+        return `<div class="card-row">
+          <div class="t"><span>${esc(s.label)}<br><span class="pill neutral">${s.auto ? "automatisch" : "selbst einschätzen"}</span></span>
             <span class="p ${cls}">${s.points === null ? "–" : s.points} / ${s.max}</span></div>
           <div class="d">${esc(s.detail)}</div>
-          ${opts ? `<select data-answer="${s.id}"><option value="">Bitte wählen …</option>${opts.map((o) => `<option value="${o.points}" ${o.points === s.points ? "selected" : ""}>${esc(o.label)} (${o.points})</option>`).join("")}</select>` : ""}
-          <details><summary>Volle Punktzahl, wenn …</summary>${esc(s.fullMarks)}</details>
+          ${opts ? `<select data-answer="${s.id}" aria-label="${esc(s.label)} einschätzen"><option value="">Bitte wählen …</option>${opts.map((o) => `<option value="${o.points}" ${o.points === s.points ? "selected" : ""}>${esc(o.label)} (${o.points})</option>`).join("")}</select>` : ""}
+          <details><summary>Volle Punktzahl, wenn …</summary><p>${esc(s.fullMarks)}</p></details>
         </div>`;
       }).join("")}
-    </div>
+    </section>
 
-    <div class="card">
+    <section class="card">
       <h2>Zuerst verbessern</h2>
-      <div class="muted">Sortiert nach verlorenen Punkten.</div>
-      ${lost.slice(0, 3).map((s) => `<div class="row"><div class="t"><span>${esc(s.label)}</span><span class="p low">−${s.max - s.points}</span></div><div class="d">${esc(s.fullMarks)}</div></div>`).join("")}
-    </div>
+      <div class="muted small">Sortiert nach verlorenen Punkten.</div>
+      ${lost.filter((s) => s.points < s.max).slice(0, 3).map((s) => `<div class="card-row"><div class="t"><span>${esc(s.label)}</span><span class="p text-danger">−${s.max - s.points}</span></div><div class="d">${esc(s.fullMarks)}</div></div>`).join("")}
+    </section>
 
-    <div class="card">
+    <section class="card">
       <h2>Vorschläge zum Kopieren</h2>
-      <div class="muted">Name-Feld (fett, max. 30 Zeichen, wird von der Instagram-Suche gelesen):</div>
+      <div class="muted small">Name-Feld (fett, max. 30 Zeichen, wird von der Instagram-Suche gelesen):</div>
       ${a.suggestions.nameField.map(copyBox).join("")}
-      <div class="muted" style="margin-top:12px">Bio (max. 150 Zeichen):</div>
+      <div class="muted small label-gap">Bio (max. 150 Zeichen):</div>
       ${copyBox(a.suggestions.bio)}
-      <div class="muted" style="margin-top:12px">Zum Anpinnen: deine stärksten Posts der letzten Wochen</div>
+      <div class="muted small label-gap">Zum Anpinnen: deine stärksten Posts der letzten Wochen</div>
       <div class="pins">${a.suggestions.pinned.map((m) => `<a href="${esc(m.permalink)}" target="_blank" rel="noopener">
         <img src="${esc(m.thumbnail_url || m.media_url || "")}" alt="" loading="lazy">♥ ${m.like_count ?? 0} · 💬 ${m.comments_count ?? 0}</a>`).join("")}</div>
-    </div>
+    </section>
 
-    <div class="card">
+    <section class="card">
       <h2>Zahlen</h2>
       <div class="stats">
-        <div class="stat"><b>${a.stats.followers}</b>Follower</div>
-        <div class="stat"><b>${a.stats.posts30d}</b>Posts in 30 Tagen</div>
-        <div class="stat"><b>${a.stats.avgLikes}</b>Ø Likes</div>
-        <div class="stat"><b>${a.stats.avgComments}</b>Ø Kommentare</div>
+        <div class="stat"><b class="nums">${a.stats.followers}</b>Follower</div>
+        <div class="stat"><b class="nums">${a.stats.posts30d}</b>Posts in 30 Tagen</div>
+        <div class="stat"><b class="nums">${a.stats.avgLikes}</b>Ø Likes</div>
+        <div class="stat"><b class="nums">${a.stats.avgComments}</b>Ø Kommentare</div>
       </div>
-      <div class="muted" style="margin-top:10px">${a.stats.byType.map((t) => `${t.type}: ${t.posts} Posts, Ø ${t.avgEngagement} Interaktionen`).join(" · ")}</div>
-    </div>`;
+      <div class="muted small" style="margin-top:10px">${a.stats.byType.map((t) => `${t.type}: ${t.posts} Posts, Ø ${t.avgEngagement} Interaktionen`).join(" · ")}</div>
+    </section>`;
+}
+
+// Freundlicher Leer-/Fehlerzustand statt roher Fehlerkarte
+function renderError(err) {
+  const notConnected = err.status === 400 || /nicht verbunden/i.test(err.message);
+  document.getElementById("root").innerHTML = notConnected
+    ? `<section class="card"><div class="empty">
+        <div class="empty-icon" aria-hidden="true">○</div>
+        <h2>Instagram nicht verbunden</h2>
+        <p class="hint">Für die Profil-Analyse braucht der Server Zugriff auf dein Instagram-Konto (<code>IG_USER_ID</code> und <code>IG_ACCESS_TOKEN</code>). Danach hier neu laden.</p>
+        <button type="button" class="btn" data-retry>Erneut prüfen</button>
+      </div></section>`
+    : `<section class="card"><div class="empty">
+        <div class="empty-icon" aria-hidden="true">!</div>
+        <h2>Profil konnte nicht geladen werden</h2>
+        <p class="hint break">${esc(err.message)}</p>
+        <button type="button" class="btn" data-retry>Erneut versuchen</button>
+      </div></section>`;
 }
 
 async function load() {
   try { render(await api("GET", "/api/profile/analysis")); }
-  catch (err) { document.getElementById("root").innerHTML = `<div class="card err">${esc(err.message)}</div>`; }
+  catch (err) { if (err.message !== "login") renderError(err); }
 }
 
 document.getElementById("root").addEventListener("change", async (e) => {
@@ -149,6 +178,10 @@ document.getElementById("root").addEventListener("change", async (e) => {
   load();
 });
 document.getElementById("root").addEventListener("click", async (e) => {
+  if (e.target.closest && e.target.closest("[data-retry]")) {
+    document.getElementById("root").innerHTML = `<div class="card muted">Lade Profil von Instagram …</div>`;
+    return load();
+  }
   const t = e.target.dataset && e.target.dataset.copy;
   if (!t) return;
   try { await navigator.clipboard.writeText(t); e.target.textContent = "Kopiert"; } catch { e.target.textContent = "Nicht möglich"; }

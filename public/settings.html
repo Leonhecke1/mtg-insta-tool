@@ -13,86 +13,169 @@
 <title>Einstellungen · floating.mana</title>
 <link rel="stylesheet" href="/style.css" />
 <style>
-  header.top { position: sticky; top: 0; z-index: 10; background: #F4EFE4; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; border-bottom: 1px solid #E2D9C6; }
-  header.top h1 { margin: 0; font-size: 20px; font-weight: 600; }
-  .wrap { max-width: 720px; margin: 0 auto; padding: 16px; }
-  .card { background: #fff; border: 1px solid #E2D9C6; border-radius: 16px; padding: 16px; margin-bottom: 12px; }
-  .card h2 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
-  .card p { margin: 0 0 12px; color: #7A7263; font-size: 14px; line-height: 1.45; }
-  .status { font-size: 14px; margin-bottom: 12px; }
+  /* Seiten-Layout (Komponenten kommen aus style.css, siehe DESIGN.md) */
+  .wrap > .section-title:first-child { margin-top: var(--sp-1); }
+  .section-intro { margin: calc(-1 * var(--sp-1)) var(--sp-1) var(--sp-3); }
+  .card > p { margin: 0 0 var(--sp-3); color: var(--muted); font-size: 14px; line-height: 1.45; }
+  .status { font-size: 14px; margin-bottom: var(--sp-3); }
   .status b { font-weight: 600; }
-  .btns { display: grid; gap: 8px; }
-  button { font: inherit; font-size: 16px; min-height: 48px; border-radius: 12px; border: 1px solid #1F1D18; background: #fff; color: #1F1D18; }
-  button.primary { background: #1F1D18; color: #F4EFE4; }
-  button:disabled { opacity: .5; }
-  ol { margin: 0; padding-left: 20px; color: #7A7263; font-size: 14px; line-height: 1.6; }
-  .msg { font-size: 14px; color: #7A7263; margin-top: 8px; min-height: 1.2em; }
-  .sw { display: flex; align-items: center; gap: 10px; font-size: 15px; padding: 8px 0; }
-  .sw input { width: 22px; height: 22px; flex: none; }
-  .hint { color: #9A8F7A; font-size: 13px; }
-  .week { display: grid; gap: 6px; margin: 8px 0 12px; }
-  .wrow { display: grid; grid-template-columns: 34px 1fr 110px; gap: 8px; align-items: center; }
+  ol { margin: 0; padding-left: 20px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+  .msg { font-size: 14px; color: var(--muted); margin-top: var(--sp-2); min-height: 1.2em; }
+  .msg:empty { margin-top: 0; min-height: 0; }
+
+  /* Aufklappbare Abschnitts-Karte: <details class="card sec"><summary><span>Titel<span class="hint">…</span></span></summary> … */
+  .sec { padding: 0; scroll-margin-top: calc(64px + var(--safe-t)); }
+  .sec > summary {
+    display: flex; align-items: center; gap: var(--sp-3);
+    min-height: var(--tap); padding: 12px 14px;
+    list-style: none; cursor: pointer; touch-action: manipulation;
+    font-size: 16px; font-weight: 600; line-height: 1.3;
+    border-radius: var(--r-lg);
+  }
+  .sec > summary::-webkit-details-marker { display: none; }
+  .sec > summary > span { flex: 1; min-width: 0; }
+  .sec > summary .hint { margin-top: 2px; }
+  .sec > summary::after {
+    content: ""; flex: none; width: 9px; height: 9px; margin-right: 4px;
+    border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+    transform: rotate(45deg) translate(-2px, -2px); transition: transform .15s;
+  }
+  .sec[open] > summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
+  .sec[open] > summary { border-bottom: 1px solid var(--line-soft); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+  .sec-body { padding: var(--sp-1) 14px 14px; }
+  .sec-body > .grid-2, .sec-body > .field, .sec-body > .week-wrap { margin-top: var(--sp-3); }
+  .sec-body > .toggle-row + .grid-2, .sec-body > .grid-2 + .toggle-row { margin-top: var(--sp-1); }
+
+  /* Felder im 2er-Raster: Eingaben bleiben auf einer Linie, auch wenn ein Label umbricht */
+  .grid-2 { row-gap: var(--sp-3); }
+  .grid-2 > .field { margin-top: 0; grid-template-rows: 1fr auto; }
+  .grid-2 > .field > label { align-self: end; }
+
+  /* Wochenplan */
+  .week { display: grid; gap: 6px; margin-top: var(--sp-1); }
+  .wrow { display: grid; grid-template-columns: 30px minmax(0, 1fr) minmax(0, 116px); gap: var(--sp-2); align-items: center; }
   .wrow b { font-weight: 600; }
-  .wrow select, .wrow input, .grid2 input { font: inherit; font-size: 16px; width: 100%; padding: 9px 10px; border: 1px solid #D5CBB5; border-radius: 10px; background: #fff; min-width: 0; }
-  .wrow.none select { color: #9A8F7A; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 6px; }
-  .grid2 select { font: inherit; font-size: 15px; width: 100%; padding: 9px 10px; border: 1px solid #D5CBB5; border-radius: 10px; background: #fff; }
-  .grid2 label { font-size: 13px; color: #7A7263; display: grid; gap: 4px; }
-  .grid2 .full { grid-column: 1 / -1; }
-  .rule { display: grid; grid-template-columns: 1fr 18px 1fr 44px; gap: 6px; align-items: center; margin-bottom: 6px; }
-  .rule .arrow { color: #9A8F7A; text-align: center; }
-  .rule input, #probe { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1px solid #D5CBB5; border-radius: 10px; min-width: 0; }
-  .rule button { min-height: 44px; padding: 0; border-color: #E2D9C6; color: #A23B2A; font-size: 20px; }
-  .spoken { margin-top: 8px; padding: 10px 12px; background: #F4EFE4; border-radius: 10px; font-size: 15px; }
-  .spoken:before { content: "Gesprochen: "; color: #7A7263; }
+  .wrow.none select { color: var(--muted); }
+
+  .save-auto { margin: 0 0 var(--sp-5); }
+
+  /* Aussprache-Regeln */
+  .rule { display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) var(--tap); gap: 6px; align-items: center; margin-bottom: 6px; }
+  .rule .arrow { color: var(--muted); text-align: center; }
+  .spoken { margin-top: var(--sp-2); padding: 10px 12px; background: var(--bg); border-radius: var(--r-md); font-size: 15px; }
+  .spoken:before { content: "Gesprochen: "; color: var(--muted); }
 </style>
 </head>
 <body>
-<header class="top"><h1>Einstellungen</h1></header>
-<div class="wrap">
-  <div class="card" id="automatik">
-    <h2>Automatik & Wochenplan</h2>
-    <p>Gilt sofort nach dem Speichern, ohne Neustart.</p>
-    <label class="sw"><input type="checkbox" id="s_dailyDecks"> Entwürfe automatisch anlegen</label>
-    <div class="week" id="s_week"></div>
-    <div class="grid2">
-      <label>Tage im Voraus<input type="number" id="s_lookaheadDays" min="1" max="14"></label>
-      <label>Budget pro Deck (€)<input type="number" id="s_budgetMaxEur" min="20" max="5000"></label>
-      <label class="full">Eigener Archidekt-Name (eigene Decks zuerst)<input id="s_archidektOwnUsername" autocapitalize="off"></label>
-      <label class="full">Reel-Länge<select id="s_reelLength"><option value="short">Kurz, ca. 15 s (Hook, Commander, Schlüsselkarten, Preis)</option><option value="full">Ausführlich, ca. 24 s (alle 8 Szenen)</option></select></label>
-      <label class="full">Combo-Reel-Stil<select id="s_comboReelStyle"><option value="detail">Detail (Standard): Zoom auf den Kartentext, Voraussetzungen, Loop-Zähler</option><option value="classic">Klassisch (alt): eine Karte groß, Untertitel</option><option value="table">Tisch: zwei Figuren erklären (immer)</option></select></label>
-      <label class="full">Deck-Reel-Stil<select id="s_deckReelStyle"><option value="detail">Detail (Standard): ca. 20 s, Engine-Hook, Zoom auf Commander + Engine-Karten</option><option value="classic">Klassisch (alt): alle Szenen, Länge über Reel-Länge</option><option value="table">Tisch: zwei Figuren erklären (immer)</option></select></label>
-      <label class="full">Anteil Tisch-Reels (%) <span class="hint">zwei Figuren am Spieltisch erklären Combo/Deck; gilt für Combo- und Deck-Reels, fest je Combo bzw. Commander</span><input type="number" id="s_tableReelShare" min="0" max="100" step="5"></label>
+<header class="page-header"><div class="page-header-inner"><h1>Einstellungen</h1></div></header>
+<main class="wrap">
+  <h2 class="section-title">Automatik</h2>
+  <p class="hint section-intro">Gilt sofort nach dem Speichern, ohne Neustart.</p>
+
+  <details class="card sec" id="automatik" open>
+    <summary><span>Zeitplan<span class="hint">Entwürfe, Wochenplan, Budget</span></span></summary>
+    <div class="sec-body">
+      <label class="toggle-row"><input type="checkbox" id="s_dailyDecks"><span>Entwürfe automatisch anlegen<span class="hint">nach dem Wochenplan unten</span></span></label>
+      <div class="week-wrap">
+        <div class="label" id="weekLabel">Wochenplan</div>
+        <div class="week" id="s_week" role="group" aria-labelledby="weekLabel"></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label for="s_lookaheadDays">Tage im Voraus</label><input type="number" inputmode="numeric" id="s_lookaheadDays" min="1" max="14"></div>
+        <div class="field"><label for="s_budgetMaxEur">Budget pro Deck (€)</label><input type="number" inputmode="numeric" id="s_budgetMaxEur" min="20" max="5000"></div>
+      </div>
+      <div class="field">
+        <label for="s_archidektOwnUsername">Eigener Archidekt-Name</label>
+        <input id="s_archidektOwnUsername" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <span class="hint">Eigene Decks kommen zuerst dran.</span>
+      </div>
     </div>
-    <label class="sw"><input type="checkbox" id="s_story"> Story-Grafik nach jedem Post <span class="hint">(nicht klickbar, Repost selbst ist besser)</span></label>
-    <label class="sw"><input type="checkbox" id="s_autoHideSpam"> Spam-Kommentare automatisch ausblenden</label>
-    <label class="sw"><input type="checkbox" id="s_autoReply"> Antworten auf Kommentare automatisch freigeben <span class="hint">(nur mit KI-Key)</span></label>
-    <h2 style="margin-top:16px">News</h2>
-    <label class="sw"><input type="checkbox" id="s_newsEnabled"> Regelmäßig nach News suchen</label>
-    <div class="grid2">
-      <label>Alle … Stunden<input type="number" id="s_newsIntervalHours" min="1" max="48"></label>
-      <label>Spoiler-Carousel ab … Karten<input type="number" id="s_spoilerMin" min="1" max="30"></label>
+  </details>
+
+  <details class="card sec" id="reels">
+    <summary><span>Reels & Stil<span class="hint">Länge, Combo- und Deck-Reels, Tisch-Anteil</span></span></summary>
+    <div class="sec-body">
+      <div class="field">
+        <label for="s_reelLength">Reel-Länge</label>
+        <select id="s_reelLength" data-hint-for="h_reelLength">
+          <option value="short" data-hint="Hook, Commander, Schlüsselkarten, Preis.">Kurz, ca. 15 s</option>
+          <option value="full" data-hint="Alle 8 Szenen.">Ausführlich, ca. 24 s</option>
+        </select>
+        <span class="hint" id="h_reelLength"></span>
+      </div>
+      <div class="field">
+        <label for="s_comboReelStyle">Combo-Reel-Stil</label>
+        <select id="s_comboReelStyle" data-hint-for="h_comboReelStyle">
+          <option value="detail" data-hint="Zoom auf den Kartentext, Voraussetzungen, Loop-Zähler.">Detail (Standard)</option>
+          <option value="classic" data-hint="Eine Karte groß, Untertitel.">Klassisch (alt)</option>
+          <option value="table" data-hint="Zwei Figuren am Spieltisch erklären die Combo, bei jedem Reel.">Tisch (immer)</option>
+        </select>
+        <span class="hint" id="h_comboReelStyle"></span>
+      </div>
+      <div class="field">
+        <label for="s_deckReelStyle">Deck-Reel-Stil</label>
+        <select id="s_deckReelStyle" data-hint-for="h_deckReelStyle">
+          <option value="detail" data-hint="Ca. 20 s, Engine-Hook, Zoom auf Commander und Engine-Karten.">Detail (Standard)</option>
+          <option value="classic" data-hint="Alle Szenen, die Länge kommt aus „Reel-Länge“.">Klassisch (alt)</option>
+          <option value="table" data-hint="Zwei Figuren am Spieltisch erklären das Deck, bei jedem Reel.">Tisch (immer)</option>
+        </select>
+        <span class="hint" id="h_deckReelStyle"></span>
+      </div>
+      <div class="field">
+        <label for="s_tableReelShare">Anteil Tisch-Reels (%)</label>
+        <input type="number" inputmode="numeric" id="s_tableReelShare" min="0" max="100" step="5">
+        <span class="hint">Zwei Figuren am Spieltisch erklären Combo bzw. Deck. Gilt für Combo- und Deck-Reels, fest je Combo bzw. Commander.</span>
+      </div>
     </div>
-    <label class="sw"><input type="checkbox" id="s_newsAutoDraft"> Spoiler & Bann-Änderungen automatisch als Entwurf</label>
-    <label class="sw"><input type="checkbox" id="s_newsPush"> Benachrichtigung bei News</label>
-    <div class="grid2"><label class="full">Weitere RSS-Feeds (einer pro Zeile)<textarea id="s_newsFeeds" rows="3" style="font:inherit;font-size:15px;width:100%;padding:9px 10px;border:1px solid #D5CBB5;border-radius:10px"></textarea></label></div>
-    <div class="btns" style="margin-top:12px"><button class="primary" id="saveAuto">Speichern</button></div>
-    <div class="msg" id="autoMsg"></div>
+  </details>
+
+  <details class="card sec" id="quellen">
+    <summary><span>News & Quellen<span class="hint">News-Suche, Spoiler, RSS-Feeds</span></span></summary>
+    <div class="sec-body">
+      <label class="toggle-row"><input type="checkbox" id="s_newsEnabled"><span>Regelmäßig nach News suchen</span></label>
+      <div class="grid-2">
+        <div class="field"><label for="s_newsIntervalHours">Alle … Stunden</label><input type="number" inputmode="numeric" id="s_newsIntervalHours" min="1" max="48"></div>
+        <div class="field"><label for="s_spoilerMin">Spoiler-Carousel ab … Karten</label><input type="number" inputmode="numeric" id="s_spoilerMin" min="1" max="30"></div>
+      </div>
+      <label class="toggle-row"><input type="checkbox" id="s_newsAutoDraft"><span>Spoiler & Bann-Änderungen automatisch als Entwurf</span></label>
+      <label class="toggle-row"><input type="checkbox" id="s_newsPush"><span>Benachrichtigung bei News</span></label>
+      <div class="field">
+        <label for="s_newsFeeds">Weitere RSS-Feeds</label>
+        <textarea id="s_newsFeeds" rows="3" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://…"></textarea>
+        <span class="hint">Einer pro Zeile.</span>
+      </div>
+    </div>
+  </details>
+
+  <details class="card sec" id="kommentare">
+    <summary><span>Kommentare & Story<span class="hint">Spam, Auto-Antworten, Story-Grafik</span></span></summary>
+    <div class="sec-body">
+      <label class="toggle-row"><input type="checkbox" id="s_autoHideSpam"><span>Spam-Kommentare automatisch ausblenden</span></label>
+      <label class="toggle-row"><input type="checkbox" id="s_autoReply"><span>Antworten auf Kommentare automatisch freigeben<span class="hint">Nur mit KI-Key.</span></span></label>
+      <label class="toggle-row"><input type="checkbox" id="s_story"><span>Story-Grafik nach jedem Post<span class="hint">Nicht klickbar, Repost selbst ist besser.</span></span></label>
+    </div>
+  </details>
+
+  <div class="save-auto">
+    <button class="btn btn-primary btn-block" id="saveAuto">Automatik speichern</button>
+    <div class="msg" id="autoMsg" role="status"></div>
   </div>
 
-  <div class="card">
+  <h2 class="section-title">Weitere Einstellungen</h2>
+
+  <section class="card">
     <h2>Benachrichtigungen</h2>
     <p>Bei neuen Decks, wenn ein Post bald fällig und noch nicht freigegeben ist, bei neuen Kommentaren und wenn ein Post fehlschlägt.</p>
     <div class="status" id="pushStatus">Prüfe …</div>
-    <div class="btns">
-      <button class="primary" id="enable">Benachrichtigungen aktivieren</button>
-      <button id="test">Test-Benachrichtigung senden</button>
-      <button id="disable">Auf diesem Gerät deaktivieren</button>
+    <div class="stack">
+      <button class="btn btn-primary" id="enable">Benachrichtigungen aktivieren</button>
+      <button class="btn" id="test">Test-Benachrichtigung senden</button>
+      <button class="btn" id="disable">Auf diesem Gerät deaktivieren</button>
     </div>
-    <div class="msg" id="msg"></div>
-  </div>
+    <div class="msg" id="msg" role="status"></div>
+  </section>
 
-  <div class="card" id="installCard" hidden>
+  <section class="card" id="installCard" hidden>
     <h2>Als App installieren</h2>
     <p>Auf dem iPhone funktionieren Benachrichtigungen nur, wenn die Seite als App auf dem Homescreen liegt:</p>
     <ol>
@@ -100,30 +183,30 @@
       <li><b>Zum Home-Bildschirm</b> wählen</li>
       <li>Die App vom Homescreen öffnen und hier „Benachrichtigungen aktivieren“ tippen</li>
     </ol>
-  </div>
+  </section>
 
-  <div class="card">
+  <section class="card">
     <h2>Aussprache (Voice-over)</h2>
     <p>So werden Begriffe in Reels vorgelesen. Links der Text, rechts wie er gesprochen wird. Gilt nur für die Stimme, die Untertitel bleiben unverändert. Zahlen wie „4/4“ werden automatisch ohne „slash“ gelesen.</p>
     <div id="rules"></div>
-    <div class="btns" style="grid-template-columns:1fr 1fr;margin-top:10px">
-      <button id="addRule">+ Eintrag</button>
-      <button id="resetRules">Standard</button>
+    <div class="btn-row" style="margin-top:var(--sp-2)">
+      <button class="btn" id="addRule">+ Eintrag</button>
+      <button class="btn btn-ghost" id="resetRules">Standard</button>
     </div>
-    <div class="field" style="margin-top:14px">
-      <label for="probe" style="font-size:13px;color:#7A7263">Probetext</label>
-      <input id="probe" value="Put a +1/+1 counter on each creature. ETB: create a 4/4 token." />
+    <div class="field" style="margin-top:var(--sp-4)">
+      <label for="probe">Probetext</label>
+      <input id="probe" value="Put a +1/+1 counter on each creature. ETB: create a 4/4 token." autocapitalize="off" autocorrect="off" />
       <div class="spoken" id="spoken"></div>
     </div>
-    <div class="btns" style="margin-top:10px"><button class="primary" id="saveRules">Speichern</button></div>
-    <div class="msg" id="rulesMsg"></div>
-  </div>
+    <button class="btn btn-primary btn-block" id="saveRules" style="margin-top:var(--sp-3)">Aussprache speichern</button>
+    <div class="msg" id="rulesMsg" role="status"></div>
+  </section>
 
-  <div class="card">
+  <section class="card">
     <h2>Konto</h2>
-    <div class="btns"><button id="logout">Abmelden</button></div>
-  </div>
-</div>
+    <button class="btn btn-block" id="logout">Abmelden</button>
+  </section>
+</main>
 <script src="/nav.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -226,13 +309,30 @@ function renderAuto(s) {
   $("s_week").innerHTML = WEEK.map(([d, n]) => {
     const slot = s.schedule[d];
     return `<div class="wrow ${slot.kind}" data-day="${d}"><b>${n}</b>
-      <select><option value="reel" ${slot.kind === "reel" ? "selected" : ""}>Reel</option>
+      <select aria-label="${n}: Art"><option value="reel" ${slot.kind === "reel" ? "selected" : ""}>Reel</option>
         <option value="carousel" ${slot.kind === "carousel" ? "selected" : ""}>Carousel</option>
         <option value="combo" ${slot.kind === "combo" ? "selected" : ""}>Combo-Reel</option>
         <option value="none" ${slot.kind === "none" ? "selected" : ""}>nichts</option></select>
-      <input type="time" value="${slot.time}"></div>`;
+      <input type="time" value="${slot.time}" aria-label="${n}: Uhrzeit"></div>`;
   }).join("");
+  syncSelectHints();
 }
+// Kurze Optionstexte; die Erklaerung zur gewaehlten Option steht als Hinweis darunter
+function syncSelectHints() {
+  document.querySelectorAll("select[data-hint-for]").forEach((sel) => {
+    const opt = sel.selectedOptions[0];
+    $(sel.dataset.hintFor).textContent = (opt && opt.dataset.hint) || "";
+  });
+}
+document.querySelectorAll("select[data-hint-for]").forEach((sel) => sel.addEventListener("change", syncSelectHints));
+syncSelectHints();
+// Link auf einen Abschnitt (z. B. /settings.html#automatik aus dem Plan) klappt ihn auf
+function openFromHash() {
+  const el = location.hash && document.getElementById(location.hash.slice(1));
+  if (el && el.tagName === "DETAILS") { el.open = true; el.scrollIntoView(); }
+}
+window.addEventListener("hashchange", openFromHash);
+openFromHash();
 $("s_week").addEventListener("change", (e) => {
   const row = e.target.closest(".wrow");
   if (row) row.className = "wrow " + row.querySelector("select").value;
@@ -263,7 +363,7 @@ function ruleRow(r = { from: "", to: "" }) {
   row.className = "rule";
   row.innerHTML = `<input class="from" placeholder="Text, z. B. +1/+1" autocapitalize="off" autocorrect="off">
     <span class="arrow">→</span><input class="to" placeholder="gesprochen als" autocapitalize="off">
-    <button type="button" aria-label="Entfernen">×</button>`;
+    <button type="button" class="btn btn-danger btn-icon" aria-label="Eintrag entfernen">×</button>`;
   row.querySelector(".from").value = r.from;
   row.querySelector(".to").value = r.to;
   row.querySelector("button").onclick = () => { row.remove(); preview(); };
