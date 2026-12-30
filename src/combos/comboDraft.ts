@@ -3,7 +3,7 @@ import { nanoid } from "nanoid";
 import { addItem } from "../queue/queueStore";
 import { Report, subReport } from "../tasks/tasks";
 import { getSettings } from "../settings/appSettings";
-import { buildComboReel, comboCaption } from "../render/comboReel";
+import { buildComboReel, comboCaption, ComboReelStyle } from "../render/comboReel";
 import { fetchCombo, markComboPosted, pickCombo } from "./spellbook";
 
 const noop: Report = () => undefined;
@@ -15,10 +15,16 @@ const noop: Report = () => undefined;
  * Die Combo wird sofort als verwendet gemerkt. Wird der Entwurf abgelehnt,
  * holt die Automatik fuer den Tag eine andere.
  */
-export async function draftCombo(when: Date, input?: string, report: Report = noop): Promise<{ label: string; scheduledAt: string }> {
+export async function draftCombo(
+  when: Date,
+  input?: string,
+  report: Report = noop,
+  style?: ComboReelStyle
+): Promise<{ label: string; scheduledAt: string }> {
   report(input ? "Lade Combo von Commander Spellbook" : "Suche eine neue Combo", 0.02);
   const combo = input?.trim() ? await fetchCombo(input) : await pickCombo(Math.max(10, getSettings().budgetMaxEur));
-  const { video, cover } = await buildComboReel(combo, subReport(report, 0.08, 0.97));
+  // ohne Stil entscheidet buildComboReel (Einstellung + Anteil Tisch-Reels)
+  const { video, cover } = await buildComboReel(combo, subReport(report, 0.08, 0.97), style ? { style } : {});
   const ig = comboCaption(combo);
   const label = `Combo: ${combo.cards.map((c) => c.shortName).join(" + ")}`;
   addItem({

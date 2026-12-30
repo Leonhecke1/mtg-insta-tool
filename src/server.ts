@@ -344,8 +344,10 @@ app.post("/api/queue", async (req, res) => {
       if (kind === "reel" && result) {
         // Animiertes Reel aus dem Deck (eigene Szenen, kein Slide-Zoom)
         const hookIn = typeof body.hook === "string" ? body.hook : undefined;
-        const video = await buildReel(result.deck, result.jobDir, { hook: hookIn, onProgress: report });
-        const hook = reelHook(result.deck, hookIn);
+        // Stil aus "Eigenen Post einplanen" (leer = automatisch: Einstellung + Anteil Tisch-Reels)
+        const style = reelStyleFrom(body.style);
+        const video = await buildReel(result.deck, result.jobDir, { hook: hookIn, onProgress: report, style });
+        const hook = style ? reelHook(result.deck, hookIn, style) : reelHook(result.deck, hookIn);
         const cover = reelCoverPath(video);
         mediaFiles = fs.existsSync(cover) ? [video, cover] : [video];
         ig = igCaption(result.deck, { kind: "reel", archidektUrl: job?.input.archidektUrl, creditUser: creditFromText(result.texts.caption.body) });
@@ -617,6 +619,11 @@ app.post("/api/plan/convert-drafts", (_req, res) => {
  * Combo-Reel als Entwurf (Commander Spellbook).
  * Body: { url?: Spellbook-Link oder ID (leer = automatisch neue Combo), scheduledAt, force? }
  */
+/** Reel-Stil aus einer Anfrage: "detail" | "table" | "classic", sonst undefined (= automatisch) */
+function reelStyleFrom(v: unknown): "classic" | "detail" | "table" | undefined {
+  return v === "classic" || v === "detail" || v === "table" ? v : undefined;
+}
+
 app.post("/api/queue/combo", (req, res) => {
   const body = req.body ?? {};
   const url = typeof body.url === "string" ? body.url.trim() : "";
@@ -629,7 +636,8 @@ app.post("/api/queue/combo", (req, res) => {
       conflict: true,
     });
   }
-  const task = startTask(url ? "Combo-Reel" : "Combo-Reel (automatisch)", (report) => draftCombo(when, url || undefined, report), {
+  const style = reelStyleFrom(body.style);
+  const task = startTask(url ? "Combo-Reel" : "Combo-Reel (automatisch)", (report) => draftCombo(when, url || undefined, report, style), {
     notifyOnDone: (r) => `${r.label} für ${new Date(r.scheduledAt).toLocaleDateString("de-DE")} wartet auf Freigabe.`,
     summary: (r) => r.label,
   });

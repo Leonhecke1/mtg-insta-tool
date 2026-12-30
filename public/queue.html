@@ -113,6 +113,12 @@
         <option value="combo">Combo-Reel (Spellbook)</option>
       </select></div>
       <div class="field"><label for="whenInp">Zeitpunkt</label><input type="datetime-local" id="whenInp" /></div>
+      <div class="field" hidden><label for="styleSel">Reel-Stil</label><select id="styleSel">
+        <option value="">Automatisch (laut Einstellungen)</option>
+        <option value="detail">Detail: Zoom auf die Karten</option>
+        <option value="table">Tisch: zwei Personen erklären</option>
+        <option value="classic">Klassisch (alt)</option>
+      </select></div>
       <div class="field" hidden><label for="hookInp">Hook fürs Reel</label><input type="text" id="hookInp" placeholder="leer = Tagline" /></div>
       <div class="field full" hidden><label for="comboInp">Commander-Spellbook-Link</label><input type="url" id="comboInp" placeholder="leer = automatisch neue Combo" /></div>
       <button class="btn btn-primary full" id="addBtn">Als Entwurf anlegen</button>
@@ -388,6 +394,7 @@ document.getElementById("kindSel").addEventListener("change", (e) => {
   fieldOf("jobSel").hidden = combo;
   fieldOf("hookInp").hidden = combo || e.target.value !== "reel";
   fieldOf("comboInp").hidden = !combo;
+  fieldOf("styleSel").hidden = !(combo || e.target.value === "reel");
 });
 
 const addErr = document.getElementById("addErr");
@@ -401,12 +408,14 @@ document.getElementById("addBtn").onclick = async () => {
     const url = isCombo ? "/api/queue/combo" : "/api/queue";
     const payload = isCombo ? {
       url: document.getElementById("comboInp").value.trim() || undefined,
+      style: document.getElementById("styleSel").value || undefined,
       scheduledAt: new Date(document.getElementById("whenInp").value).toISOString(),
     } : {
       jobId: document.getElementById("jobSel").value,
       kind: document.getElementById("kindSel").value,
       scheduledAt: new Date(document.getElementById("whenInp").value).toISOString(),
       hook: document.getElementById("hookInp").value || undefined,
+      style: document.getElementById("kindSel").value === "reel" ? document.getElementById("styleSel").value || undefined : undefined,
     };
     try {
       await api("POST", url, payload);
