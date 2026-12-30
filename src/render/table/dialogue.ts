@@ -1,8 +1,9 @@
 import { Combo, comboPieceCount, comboRequirementLines } from "../../combos/spellbook";
 import { Deck, EnrichedCard } from "../../types";
-import { analyzeDeck, cardRole, shortName } from "../../llm/fallback";
+import { analyzeDeck, cardRole, engineClaim, shortName } from "../../llm/fallback";
 import { end, lcFirst } from "../../skills/narration";
 import { NUM, trimClause } from "../comboReel";
+import { abilityGist } from "../detailKit";
 
 /**
  * Drehbuch fuer das Tisch-Reel: zwei Figuren am Spieltisch.
@@ -277,21 +278,40 @@ function paraFor(c: EnrichedCard, why: string): string[] {
   return [[...ps].sort((a, b) => scoreP(b) - scoreP(a))[0]];
 }
 
-/** Faehigkeit kurz zum Sprechen: erster Satz, Name -> "it", hoechstens ~max Zeichen */
-function abilitySay(ab: string, c: EnrichedCard, max: number): string {
+const stripRem = (s: string) => s.replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+
+/**
+ * Faehigkeit eines Partners/Backgrounds, die man erklaeren sollte (Idee aus partnerAbility()
+ * in deckReelDetail.ts): keine Partner-/Background-Zeile, keine reinen Keywords, ausgeloeste
+ * oder aktivierte Faehigkeiten zuerst.
+ */
+function partnerAbility(card: EnrichedCard): string | null {
+  const lines = (card.oracleText ?? "")
+    .split(" // ")[0]
+    .split("\n")
+    .map(stripRem)
+    .filter((l) => l.length > 12)
+    .filter((l) => !/^(Partner|Choose a Background|Friends forever|Doctor's companion)\b/i.test(l))
+    .filter((l) => !/^[A-Za-z ]+(, [A-Za-z ]+)*$/.test(l) || l.split(" ").length > 4);
+  return lines.find((l) => /^(When|Whenever|At the beginning)|:/.test(l)) ?? lines[0] ?? null;
+}
+
+/** Ein kurzer Satz zur Faehigkeit ("Gilanra: tap it to add green ..."), hoechstens ~95 Zeichen */
+function gistSay(ability: string, c: EnrichedCard): string {
   const nm = shortName(c.name);
-  let t = ab.replace(/\([^)]*\)/g, "").replace(/^[A-Z][A-Za-z' ]{2,25} — /, "").trim();
-  // Kartentext nennt oft nur den Anfang des Namens ("Vial Smasher" fuer "Vial Smasher the Fierce")
+  const g = end(abilityGist(stripRem(ability), { name: c.name, shortName: nm }));
+  let s = /^It /.test(g) ? `${nm} ${g.slice(3)}` : `${nm}: ${lcFirst(g)}`;
+  // Kartentext nennt oft nur den Namensanfang ("Vial Smasher deals ...")
   const two = nm.split(/\s+/).slice(0, 2).join(" ");
-  t = t.split(c.name).join("it").split(nm).join("it").split(two).join("it").replace(/\bthis creature\b/g, "it");
-  // Fuellsel, das vorgelesen nur Zeit kostet
-  t = t.replace(/ or (a|any) planeswalker (that player|they) controls?/g, "").replace(/([.!?]\s+)it\b/g, "$1It");
-  // ganzer Text, wenn er kurz genug ist (zwei kurze Saetze gehoeren oft zusammen), sonst erster Satz
-  const all = t.replace(/[.!?]$/, "");
-  if (all.length <= max) return all;
-  const first = t.split(/(?<=[.!?])\s+/)[0].replace(/[.!?]$/, "");
-  if (first.length < max * 0.6) return trimClause(all, max - 4);
-  return first.length <= max ? first : trimClause(first, max - 4);
+  if (two !== nm) s = s.replace(new RegExp(`(?<=.)\\b${two}\\b(?! the)`, "g"), "it");
+  s = s.replace(/ or (a|any) planeswalker (that player|they) controls?/g, "");
+  // nur der erste Satz und der ist sehr kurz ("tap it to add {G}") -> zweiten Satz dazu, der traegt oft den Witz
+  const sentences = stripRem(ability).split(/(?<=[.!?])\s+/);
+  if (s.length < 50 && sentences.length > 1) {
+    const second = end(sentences[1].split(c.name).join("it").split(nm).join("it").replace(/\bthis mana\b/g, "that mana"));
+    if (s.length + second.length <= 125) s = `${s} ${second}`;
+  }
+  return s.length > 125 ? end(trimClause(s, 92)) : s;
 }
 
 function deckCard(c: EnrichedCard, abilities: string[]): TableCard {
@@ -311,13 +331,15 @@ export function deckDialogue(deck: Deck): TableScript {
   const cards: TableCard[] = [];
   const lines: TableLine[] = [];
 
-  // Karten: Commander (1-2), dann bis zu 2 Schluesselkarten
-  const cmd = deck.commanders[0];
-  const cmdAb = a.abilities[0] ?? a.ability ?? "";
-  const cmdPara = realParas(cmd).find((p) => cmdAb && p.replace(/\([^)]*\)/g, "").includes(cmdAb.slice(0, 20).split(shortName(cmd.name)).join("").trim().slice(0, 12))) ?? realParas(cmd)[0];
+  // Karten: Commander + Partner/Background (beide mit eigener markierter Faehigkeit), dann Schluesselkarten.
+  // Der Commander, dessen Text die Engine traegt, kommt zuerst (engineClaim, wie im Detail-Stil).
+  const claim = engineClaim(deck);
+  const cmd = deck.commanders.find((c) => c.name === claim.commander) ?? deck.commanders[0];
+  const cmdPara = (claim.line && realParas(cmd).find((p) => stripRem(p).startsWith(stripRem(claim.line!).slice(0, 24)))) || partnerAbility(cmd) || realParas(cmd)[0];
   cards.push(deckCard(cmd, cmdPara ? [cmdPara] : []));
-  const partner = deck.commanders[1];
-  if (partner) cards.push(deckCard(partner, realParas(partner).slice(0, 1)));
+  const partner = deck.commanders.find((c) => c !== cmd) ?? null;
+  const partnerPara = partner ? partnerAbility(partner) : null;
+  if (partner) cards.push(deckCard(partner, partnerPara ? [realParas(partner).find((p) => stripRem(p).startsWith(partnerPara.slice(0, 24))) ?? partnerPara] : []));
 
   // Begruendungen wie im normalen Reel (src/llm/engine.ts), gleiche Begruendung nicht doppelt
   const keys = a.keyCards.slice(0, 3);
@@ -351,10 +373,16 @@ export function deckDialogue(deck: Deck): TableScript {
     headline: { kind: "hook", chip: (`${a.combo} · ${a.style}`.length <= 32 ? `${a.combo} · ${a.style}` : `${a.combo} commander deck`).toUpperCase(), big: hook.big },
   });
 
-  const names = deck.commanders.map((c) => shortName(c.name));
-  const meet = `Meet ${names.join(" and ")}.`;
-  const ab = cmdPara ? abilitySay(cmdPara, cmd, 140) : "";
-  lines.push({ who: "B", say: ab ? `${meet} ${end(cap(ab))}` : `${meet} A ${a.combo} ${a.style} commander.`, pop: 0, gesture: "point" });
+  // B stellt beide Commander vor; jeder klappt mit seiner Faehigkeit auf, gesprochen wird nur der Kern
+  const cmdShort = shortName(cmd.name);
+  const names = [cmdShort, ...(partner ? [shortName(partner.name)] : [])];
+  const cmdGist = claim.commanderSay ?? (cmdPara ? gistSay(cmdPara, cmd) : null);
+  lines.push({ who: "B", say: `Meet ${names.join(" and ")}. ${cmdGist ?? `${cmdShort} runs the show.`}`, pop: 0, gesture: "point" });
+  if (partner) {
+    const pShort = shortName(partner.name);
+    const g = partnerPara ? gistSay(partnerPara, partner) : null;
+    lines.push({ who: "B", say: g ? (g.startsWith(pShort) ? g : `And ${g}`) : `And ${pShort} rides along as the partner.`, pop: 1, gesture: "present" });
+  }
 
   if (keyIdx.length) {
     lines.push({ who: "A", say: pick(["Okay, but what actually wins?", "Cool. So what's the engine?", "And what makes it tick?"], seed), gesture: "think", headline: { kind: "plan", chip: "THE GAME PLAN", lines: a.steps.map((x) => x.replace(/\bbigspells\b/g, "big spells")) } });
@@ -379,5 +407,17 @@ export function deckDialogue(deck: Deck): TableScript {
       big: `€${price}\nWhat would\nyou swap?`,
     },
   });
-  return { lines: fitBudget(lines), cards, colors: deck.colorIdentity, priceEur: a.priceEur };
+  // Deck-Reel <= ~30 s: zu lang -> zweite Schluesselkarte weglassen (Commander bleiben immer drin)
+  const DECK_BUDGET = 470;
+  let out = lines;
+  const lastKey = () => out.map((l, i) => (l.pop != null && l.pop >= (partner ? 2 : 1) ? i : -1)).filter((i) => i >= 0);
+  while (spoken(out) > DECK_BUDGET && lastKey().length > 1) {
+    const drop = lastKey().pop()!;
+    out = out.filter((_, i) => i !== drop);
+  }
+  // weggelassene Schluesselkarten auch nicht auf den Tisch legen
+  const nCmd = partner ? 2 : 1;
+  while (cards.length > nCmd && !out.some((l) => l.pop === cards.length - 1)) cards.pop();
+  out[0] = { ...out[0], play: cards.map((_, i) => i) };
+  return { lines: fitBudget(out), cards, colors: deck.colorIdentity, priceEur: a.priceEur };
 }
