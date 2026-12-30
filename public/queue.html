@@ -13,132 +13,115 @@
 <title>Freigabe · floating.mana</title>
 <link rel="stylesheet" href="/style.css" />
 <style>
-  :root {
-    --bg: #F4EFE4; --card: #fff; --line: #E2D9C6; --ink: #1F1D18; --muted: #7A7263;
-    --ok: #D5E8D0; --info: #CFE0F2; --bad: #F4D2CC; --soft: #EDE5D3;
+  /* Nur Freigabe-spezifisches Layout. Tokens und Komponenten kommen aus /style.css (siehe DESIGN.md). */
+  .top-actions { margin-bottom: var(--sp-1); }
+  .msg { font-size: 14px; color: var(--muted); margin: var(--sp-2) var(--sp-1) 0; }
+  .msg:empty { display: none; }
+  #showDoneRow { align-items: center; color: var(--ink-2); padding: 0 var(--sp-1); margin-bottom: var(--sp-1); }
+
+  /* "Eigenen Post einplanen" (aufklappbare Karte) */
+  details.add { padding: 0 14px; }
+  details.add[open] { padding-bottom: 14px; }
+  details.add > summary {
+    min-height: var(--btn-h); display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+    font-size: var(--fs-md); font-weight: 500; cursor: pointer; list-style: none;
   }
-  * { -webkit-tap-highlight-color: transparent; }
-  body { background: var(--bg); padding-bottom: env(safe-area-inset-bottom); }
-
-  header.top {
-    position: sticky; top: 0; z-index: 10; background: var(--bg);
-    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
-    border-bottom: 1px solid var(--line);
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  details.add > summary::-webkit-details-marker { display: none; }
+  details.add > summary::after { content: "+"; font-size: 22px; font-weight: 400; line-height: 1; color: var(--muted); }
+  details.add[open] > summary::after { content: "−"; }
+  .add-grid { gap: var(--sp-3); margin-top: var(--sp-1); }
+  .add-grid > .field + .field { margin-top: 0; }
+  #addErr { margin-top: var(--sp-2); font-size: 14px; }
+  #addErr:empty { display: none; }
+  @media (min-width: 640px) {
+    .add-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .add-grid > .full { grid-column: 1 / -1; }
   }
-  header.top h1 { margin: 0; font-size: 20px; font-weight: 600; }
-  header.top .count { font-size: 13px; color: var(--muted); }
-  header.top a { color: var(--muted); font-size: 14px; }
 
-  .wrap { max-width: 720px; margin: 0 auto; padding: 12px 16px 24px; }
+  /* Queue-Karte: Inhalte mit gleichmaessigem Abstand untereinander */
+  .qcard { display: flex; flex-direction: column; gap: 10px; }
+  .qcard > .field + .field { margin-top: 0; }
+  .qhead { display: flex; gap: var(--sp-2); align-items: flex-start; justify-content: space-between; }
+  .qhead h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; min-width: 0; }
+  .qhead .pill { margin-top: 1px; }
+  .meta { color: var(--muted); font-size: var(--fs-sm); margin-top: -6px; }
 
-  /* Aktionen: 2 grosse Buttons nebeneinander */
-  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
-  .msg { font-size: 14px; color: var(--muted); min-height: 1.2em; margin: 4px 0 8px; }
-  .toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); margin: 4px 0 12px; }
-  .toggle input { width: 20px; height: 20px; }
-
-  button {
-    font: inherit; font-size: 16px; min-height: 46px; padding: 10px 14px;
-    border-radius: 12px; border: 1px solid var(--ink); background: var(--card); color: var(--ink);
-    cursor: pointer; touch-action: manipulation;
+  /* Wischbare Vorschau. Bilder behalten ihr eigenes Seitenverhaeltnis (kein 9:16-Zuschnitt von 4:5-Slides). */
+  .thumbs {
+    display: flex; gap: var(--sp-2); overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 14px;
+    margin: 0 -14px; padding: 0 14px 4px; -webkit-overflow-scrolling: touch; scrollbar-width: none;
   }
-  button.primary { background: var(--ink); color: var(--bg); }
-  button.ghost { border-color: var(--line); color: var(--muted); }
-  button:disabled { opacity: .5; }
+  .thumbs::-webkit-scrollbar { display: none; }
+  .thumbs img, .thumbs video { flex: none; scroll-snap-align: start; border-radius: 10px; border: 1px solid var(--line); }
+  .thumbs img { height: min(77.5vw, 300px); width: auto; aspect-ratio: 4 / 5; object-fit: cover; background: var(--soft); }
+  .thumbs video { width: min(62vw, 240px); height: auto; aspect-ratio: 9 / 16; object-fit: cover; background: #000; }
 
-  input, select, textarea {
-    font: inherit; font-size: 16px; /* 16px verhindert Auto-Zoom auf iOS */
-    width: 100%; padding: 10px 12px; border: 1px solid #D5CBB5; border-radius: 10px; background: #fff; color: var(--ink);
+  .lint { font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .lint:empty { display: none; }
+  .lint .feed {
+    background: var(--surface); border: 1px dashed var(--line-strong); border-radius: 10px; padding: 8px 10px;
+    white-space: pre-line; line-height: 1.35; overflow-wrap: anywhere;
   }
-  textarea { min-height: 120px; resize: vertical; line-height: 1.4; }
-  [hidden] { display: none !important; }
-
-  .day { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 20px 4px 8px; }
-
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
-  .card h3 { margin: 0; font-size: 16px; line-height: 1.3; display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
-  .card h3 .title { overflow-wrap: anywhere; }
-  .meta { color: var(--muted); font-size: 13px; margin: 4px 0 10px; }
-
-  .pill { flex: none; font-size: 12px; font-weight: 500; padding: 3px 9px; border-radius: 99px; background: var(--soft); white-space: nowrap; }
-  .pill.approved { background: var(--ok); } .pill.published { background: var(--info); }
-  .pill.failed { background: var(--bad); } .pill.rejected { background: #ddd; }
-
-  /* Wischbare Vorschau */
-  .thumbs { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -14px 10px; padding: 0 14px 4px; -webkit-overflow-scrolling: touch; }
-  .thumbs img, .thumbs video { flex: none; scroll-snap-align: start; width: min(62vw, 240px); height: auto; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); background: #000; }
-  .thumbs video, .thumbs img.story { aspect-ratio: 9 / 16; }
-  .thumbs .n { flex: none; align-self: center; font-size: 12px; color: var(--muted); padding: 0 4px; }
-
-  .quote { background: var(--bg); padding: 10px 12px; border-radius: 10px; margin-bottom: 10px; font-size: 15px; }
-  .lint { margin-top: 8px; font-size: 14px; }
-  .lint .feed { background: #fff; border: 1px dashed #D5CBB5; border-radius: 10px; padding: 8px 10px; white-space: pre-line; line-height: 1.35; }
-  .lint .feedlabel { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 4px; }
+  .lint .feedlabel { display: block; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 4px; }
   .lint .more { color: var(--muted); margin-left: 4px; }
-  .lint .verdict { margin-top: 6px; }
-  .lint .verdict.ok b { color: #2F6B3A; } .lint .verdict.warn b { color: #9A6B00; } .lint .verdict.bad b { color: #A23B2A; }
-  .lint .issue { font-size: 13px; margin-top: 3px; padding-left: 10px; border-left: 3px solid #E9B949; color: #5c5446; }
-  .lint .issue.bad { border-color: #A23B2A; }
-  .fc { margin-top: 8px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .lint .verdict.ok b { color: var(--success); }
+  .lint .verdict.warn b { color: var(--warn); }
+  .lint .verdict.bad b { color: var(--danger); }
+  .lint .issue { font-size: var(--fs-sm); padding-left: 10px; border-left: 3px solid var(--warn-dot); color: var(--ink-2); overflow-wrap: anywhere; }
+  .lint .issue.bad { border-color: var(--danger); }
+  .fc { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
   .fc b { color: var(--ink); font-weight: 600; }
-  button.tiny { min-height: 36px; font-size: 14px; padding: 6px 12px; margin-top: 8px; }
-  .field { margin-top: 8px; }
-  .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-
-  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-  .btns .now { border-color: #2F6B3A; color: #2F6B3A; }
-  .btns .now.armed { background: #2F6B3A; color: #fff; }
-  .err { color: #A23B2A; font-size: 14px; margin-top: 8px; }
-  .empty { text-align: center; color: var(--muted); padding: 40px 0; }
-
-  details.add { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 8px; }
-  details.add summary { font-size: 15px; cursor: pointer; min-height: 30px; display: flex; align-items: center; }
-  details.add .grid { display: grid; gap: 8px; margin-top: 10px; }
+  .qcard > .btn-sm { align-self: flex-start; }
+  /* Caption waechst mit dem Text (JS), mindestens 120px */
+  .qcard textarea { min-height: 120px; }
+  .err { font-size: 14px; overflow-wrap: anywhere; }
+  .qcard > .btn-row { margin-top: 2px; }
+  /* ungerade Anzahl Buttons: der letzte geht ueber beide Spalten */
+  .qcard > .btn-row > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 
   @media (min-width: 640px) {
-    .thumbs img, .thumbs video { width: 200px; }
-    details.add .grid { grid-template-columns: 1fr 1fr; }
+    .thumbs img { height: 250px; }
+    .thumbs video { width: 200px; }
   }
 </style>
 </head>
 <body>
-<header class="top">
+<header class="page-header"><div class="page-header-inner">
   <div>
     <h1>Freigabe</h1>
-    <div class="count" id="count"></div>
+    <div class="sub" id="count"></div>
   </div>
-</header>
+</div></header>
 
-<div class="wrap">
-  <div class="actions">
-    <button class="primary" id="approveAll">Alle freigeben</button>
-    <button id="fetchDeck">Neues Deck</button>
+<main class="wrap">
+  <div class="btn-row top-actions">
+    <button class="btn btn-primary" id="approveAll">Alle freigeben</button>
+    <button class="btn" id="fetchDeck">Neues Deck</button>
   </div>
-  <div class="msg" id="fetchMsg"></div>
-  <label class="toggle"><input type="checkbox" id="showDone" /> Erledigte anzeigen</label>
+  <div class="msg" id="fetchMsg" role="status"></div>
+  <label class="toggle-row" id="showDoneRow"><input type="checkbox" id="showDone" /><span>Erledigte anzeigen</span></label>
 
-  <details class="add">
+  <details class="add card">
     <summary>Eigenen Post einplanen</summary>
-    <div class="grid">
-      <select id="jobSel" aria-label="Deck"></select>
-      <select id="kindSel" aria-label="Typ">
+    <div class="grid add-grid">
+      <div class="field"><label for="jobSel">Deck</label><select id="jobSel"></select></div>
+      <div class="field"><label for="kindSel">Typ</label><select id="kindSel">
         <option value="carousel">Carousel</option>
         <option value="story">Story (1. Slide)</option>
         <option value="image">Einzelbild</option>
         <option value="reel">Reel (Deck)</option>
         <option value="combo">Combo-Reel (Spellbook)</option>
-      </select>
-      <input type="datetime-local" id="whenInp" aria-label="Zeitpunkt" />
-      <input type="text" id="hookInp" placeholder="Hook fürs Reel (leer = Tagline)" />
-      <input type="url" id="comboInp" placeholder="Commander-Spellbook-Link (leer = automatisch neue Combo)" hidden />
-      <button id="addBtn">Als Entwurf anlegen</button>
+      </select></div>
+      <div class="field"><label for="whenInp">Zeitpunkt</label><input type="datetime-local" id="whenInp" /></div>
+      <div class="field" hidden><label for="hookInp">Hook fürs Reel</label><input type="text" id="hookInp" placeholder="leer = Tagline" /></div>
+      <div class="field full" hidden><label for="comboInp">Commander-Spellbook-Link</label><input type="url" id="comboInp" placeholder="leer = automatisch neue Combo" /></div>
+      <button class="btn btn-primary full" id="addBtn">Als Entwurf anlegen</button>
     </div>
-    <div class="err" id="addErr"></div>
+    <div id="addErr" role="status"></div>
   </details>
 
   <div id="list"></div>
-</div>
+</main>
 
 <script src="/nav.js"></script>
 <script>
@@ -167,6 +150,13 @@ async function api(method, url, body) {
   return data;
 }
 
+// Textfeld an den Inhalt anpassen (mind. 120px), damit die ganze Caption ohne inneres Scrollen lesbar ist
+function grow(ta) {
+  if (!ta) return;
+  ta.style.height = "auto";
+  ta.style.height = Math.max(120, ta.scrollHeight + 2) + "px";
+}
+
 // Nicht neu laden, waehrend jemand tippt oder ungespeicherte Aenderungen hat
 let dirty = false;
 const busy = () => dirty || ["TEXTAREA", "INPUT", "SELECT"].includes(document.activeElement?.tagName);
@@ -182,17 +172,21 @@ async function load(force) {
 
   const list = document.getElementById("list");
   list.innerHTML = "";
-  if (!visible.length) { list.innerHTML = `<p class="empty">Nichts offen.</p>`; return; }
+  if (!visible.length) {
+    list.innerHTML = `<div class="empty"><div class="empty-icon">✓</div><p>Nichts offen.</p></div>`;
+    return;
+  }
 
   let lastDay = "";
   for (const it of visible) {
     const day = it.kind === "comment_reply" ? "Antworten auf Kommentare" : dayLabel(it.scheduledAt);
     if (day !== lastDay) {
-      list.insertAdjacentHTML("beforeend", `<div class="day">${esc(day)}</div>`);
+      list.insertAdjacentHTML("beforeend", `<h2 class="section-title">${esc(day)}</h2>`);
       lastDay = day;
     }
     list.appendChild(render(it));
   }
+  list.querySelectorAll(".qcard textarea").forEach(grow);
   dirty = false;
   if (window.updateNavBadge) window.updateNavBadge();
 }
@@ -209,40 +203,51 @@ function preview(it) {
   const items = it.previewUrls.map((u) =>
     u.endsWith(".mp4")
       ? `<video src="${u}" controls playsinline preload="metadata"></video>`
-      : `<img src="${u}" loading="lazy" alt="" class="${it.kind === "story" ? "story" : ""}">`
+      : `<img src="${u}" loading="lazy" alt="">`
   ).join("");
-  const n = it.previewUrls.length > 1 ? `<span class="n">${it.previewUrls.length} Slides</span>` : "";
-  return `<div class="thumbs">${items}${n}</div>`;
+  return `<div class="thumbs">${items}</div>`;
 }
 
 function render(it) {
-  const el = document.createElement("div");
-  el.className = "card";
+  const el = document.createElement("section");
+  el.className = "card qcard";
   const editable = ["draft", "approved", "failed"].includes(it.status);
   const isReply = it.kind === "comment_reply";
   const canApprove = editable && it.status !== "approved";
 
+  const slides = it.previewUrls.filter((u) => !u.endsWith(".mp4")).length;
+  const hasVideo = it.previewUrls.some((u) => u.endsWith(".mp4"));
   const meta = isReply
     ? (it.status === "approved" ? `Geht automatisch raus um ${fmtTime(it.scheduledAt)}` : "")
-    : `${fmtTime(it.scheduledAt)} Uhr`;
+    : `${fmtTime(it.scheduledAt)} Uhr` + (!hasVideo && slides > 1 ? ` · ${slides} Slides` : "");
+  const title = isReply
+    ? (it.label ? `Antwort · ${it.label}` : "Antwort auf Kommentar")
+    : `${KIND[it.kind] || it.kind}${it.label ? " · " + it.label : ""}`;
+  const capId = `cap-${it.id}`, dtId = `dt-${it.id}`;
 
   el.innerHTML = `
-    <h3><span class="title">${esc(KIND[it.kind])} · ${esc(it.label || "")}</span><span class="pill ${it.status}">${esc(STATUS[it.status])}</span></h3>
+    <div class="qhead"><h3 class="break">${esc(title)}</h3><span class="pill ${it.status}">${esc(STATUS[it.status])}</span></div>
     ${meta ? `<div class="meta">${esc(meta)}</div>` : ""}
     ${preview(it)}
-    ${isReply ? `<div class="quote"><b>@${esc(it.commentUsername)}:</b> ${esc(it.commentText)}</div>` : ""}
-    ${it.kind === "story" ? "" : `<div class="field"><label>${isReply ? "Antwort" : "Caption"}</label><textarea ${editable ? "" : "disabled"}>${esc(isReply ? it.replyText : it.caption)}</textarea></div>`}
+    ${isReply ? `<div class="note quote break"><b>@${esc(it.commentUsername)}:</b> ${esc(it.commentText)}</div>` : ""}
+    ${it.kind === "story" ? "" : `<div class="field"><label for="${esc(capId)}">${isReply ? "Antwort" : "Caption"}</label><textarea id="${esc(capId)}" ${editable ? "" : "disabled"}>${esc(isReply ? it.replyText : it.caption)}</textarea></div>`}
     ${it.kind === "story" ? "" : `<div class="lint" data-lint></div>`}
     ${it.firstComment ? `<div class="fc"><b>Erster Kommentar:</b> ${esc(it.firstComment)}</div>` : ""}
-    ${editable && it.kind !== "story" ? `<button class="ghost tiny" data-a="humanize" type="button">Text säubern (ig-human)</button>` : ""}
-    ${!isReply && editable ? `<div class="field"><label>Zeitpunkt</label><input type="datetime-local" value="${toLocal(it.scheduledAt)}"></div>` : ""}
-    ${it.error ? `<div class="err">${esc(it.error)}</div>` : ""}
-    ${editable ? `<div class="btns">
-      ${canApprove ? `<button class="primary" data-a="approve">Freigeben</button>` : ""}
-      <button class="now" data-a="now">Jetzt posten</button>
-      <button data-a="save">Speichern</button>
-      <button class="ghost" data-a="reject">Ablehnen</button>
+    ${editable && it.kind !== "story" ? `<button class="btn btn-ghost btn-sm" data-a="humanize" type="button">Text säubern (ig-human)</button>` : ""}
+    ${!isReply && editable ? `<div class="field"><label for="${esc(dtId)}">Zeitpunkt</label><input id="${esc(dtId)}" type="datetime-local" value="${toLocal(it.scheduledAt)}"></div>` : ""}
+    ${it.error ? `<div class="err text-danger">${esc(it.error)}</div>` : ""}
+    ${editable ? `<div class="btn-row">
+      ${canApprove ? `<button class="btn btn-primary" data-a="approve">Freigeben</button>` : ""}
+      <button class="btn btn-success" data-a="now">Jetzt posten</button>
+      <button class="btn" data-a="save">Speichern</button>
+      <button class="btn btn-ghost" data-a="reject">Ablehnen</button>
     </div>` : ""}`;
+
+  // Vorschaubilder: echtes Seitenverhaeltnis uebernehmen, sobald geladen (4:5-Slides bleiben 4:5)
+  el.querySelectorAll(".thumbs img").forEach((img) => {
+    const fit = () => { if (img.naturalWidth) img.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`; };
+    if (img.complete) fit(); else img.addEventListener("load", fit, { once: true });
+  });
 
   // /ig-caption-Pruefung: anzeigen und beim Tippen live aktualisieren
   const lintBox = el.querySelector("[data-lint]");
@@ -250,6 +255,7 @@ function render(it) {
   let lintTimer;
   el.addEventListener("input", (e) => {
     dirty = true;
+    if (e.target.tagName === "TEXTAREA") grow(e.target);
     if (!lintBox || isReply || e.target.tagName !== "TEXTAREA") return;
     clearTimeout(lintTimer);
     lintTimer = setTimeout(async () => {
@@ -320,7 +326,7 @@ function renderLint(box, lint) {
 
 function alertBox(el, msg) {
   let e = el.querySelector(".err.live");
-  if (!e) { e = document.createElement("div"); e.className = "err live"; el.appendChild(e); }
+  if (!e) { e = document.createElement("div"); e.className = "err live text-danger"; el.appendChild(e); }
   e.textContent = msg;
 }
 
@@ -375,13 +381,17 @@ window.addEventListener("tasks-done", () => load(true));
   document.getElementById("whenInp").value = toLocal(d.toISOString());
 })();
 
-// Combo-Reel braucht kein Deck, sondern einen Spellbook-Link
+// Combo-Reel braucht kein Deck, sondern einen Spellbook-Link (ganzes Feld inkl. Label ein-/ausblenden)
+const fieldOf = (id) => document.getElementById(id).closest(".field");
 document.getElementById("kindSel").addEventListener("change", (e) => {
   const combo = e.target.value === "combo";
-  document.getElementById("jobSel").hidden = combo;
-  document.getElementById("hookInp").hidden = combo || e.target.value !== "reel";
-  document.getElementById("comboInp").hidden = !combo;
+  fieldOf("jobSel").hidden = combo;
+  fieldOf("hookInp").hidden = combo || e.target.value !== "reel";
+  fieldOf("comboInp").hidden = !combo;
 });
+
+const addErr = document.getElementById("addErr");
+const addMsg = (text, isErr) => { addErr.textContent = text; addErr.className = isErr ? "text-danger" : "muted"; };
 
 document.getElementById("addBtn").onclick = async () => {
   const btn = document.getElementById("addBtn");
@@ -404,16 +414,20 @@ document.getElementById("addBtn").onclick = async () => {
       if (err.status !== 409 || !err.data || !err.data.conflict) throw err;
       // Doppelter Deck-Post: nachfragen und nur auf Wunsch trotzdem anlegen
       if (!confirm(err.message + "\n\nTrotzdem anlegen?")) {
-        document.getElementById("addErr").textContent = "Nicht angelegt. Anderen Tag wählen?";
+        addMsg("Nicht angelegt. Anderen Tag wählen?", true);
         return;
       }
       await api("POST", url, { ...payload, force: true });
     }
-    document.getElementById("addErr").textContent = "Läuft im Hintergrund, Fortschritt unten.";
+    addMsg("Läuft im Hintergrund, Fortschritt unten.", false);
     if (window.trackTasks) window.trackTasks();
-  } catch (err) { document.getElementById("addErr").textContent = err.message; }
+  } catch (err) { addMsg(err.message, true); }
   finally { setTimeout(() => { btn.disabled = false; }, 1500); }
 };
+
+// Drehen/Fensterbreite aendern: Caption-Hoehe neu anpassen
+let growTimer;
+window.addEventListener("resize", () => { clearTimeout(growTimer); growTimer = setTimeout(() => document.querySelectorAll(".qcard textarea").forEach(grow), 150); });
 
 load(true);
 setInterval(() => load(false), 30000);
