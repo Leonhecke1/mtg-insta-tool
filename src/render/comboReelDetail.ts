@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { config } from "../config";
 import { Combo, ComboCard, comboPieceCount as pieceCount, comboRequirementLines as requirementLines } from "../combos/spellbook";
+import { comboCardNick, comboWeaknessLine, CounterplayItem, pickCounterplay } from "../combos/counterplay";
 import { scryfall } from "../news/news";
 import { escapeHtml } from "./components";
 import { FONT_STACK, MANA_CIRCLE_COLORS } from "./theme";
@@ -12,7 +13,7 @@ import { activatedEffect, asYouClause, end, lcFirst, startsWithVerb } from "../s
 import { LAND, STYLE_HTML, STYLE_JS, styleCss } from "./reelStyle";
 import { loadManaFontCss } from "./manaFont";
 import { comboScript, NUM, renderComboVideo, resultShort, timeBeats, trimClause } from "./comboReel";
-import { abilityGist, abilityHtml, bgHtml, CardInfo, cardImg, cardInfo, cardsJson, DETAIL_JS, detailCss, HL_AT, manaHtml, PANEL_AT, progHtml, srcJson, ZOOM_AT, ZOOM_DUR, HL_DUR } from "./detailKit";
+import { abilityGist, abilityHtml, bgHtml, cap, CardInfo, cardImg, cardInfo, cardsJson, DETAIL_JS, detailCss, HL_AT, manaHtml, PANEL_AT, progHtml, srcJson, ZOOM_AT, ZOOM_DUR, HL_DUR } from "./detailKit";
 
 /**
  * Combo-Reel im "detail"-Stil (Test, Einstellung comboReelStyle = "detail").
@@ -24,7 +25,10 @@ import { abilityGist, abilityHtml, bgHtml, CardInfo, cardImg, cardInfo, cardsJso
  *      neu gesetzt (Kosten als Mana-Symbole)
  *   -> DU BRAUCHST AUSSERDEM (Voraussetzungen, falls vorhanden)
  *   -> THE LOOP: alle Karten im Kreis, Schritt fuer Schritt, Zaehler laufen hoch
- *   -> RESULT (Zaehler springen auf unendlich) -> Frage + Preis
+ *   -> RESULT (Zaehler springen auf unendlich)
+ *   -> HOW TO STOP IT (Konterspiel aus counterplay.ts: Zielkarte mit Fadenkreuz bzw. Symbol,
+ *      darunter bis zu 3 Antworten als Checkliste mit Symbol je Art und Kartenbild)
+ *   -> Frage + Preis
  *
  * Die Zeilen der Faehigkeit werden im Kartenbild gesucht (Canvas-Pixelanalyse im
  * Browser: Textkasten = heller Bereich, Textzeilen = dunkle Pixelreihen, Absaetze
@@ -45,8 +49,10 @@ const comboChip = (c: Combo): string => `${comboPieceCount(c)}-CARD COMBO${requi
 
 const INF_AT = 1.3; // Ergebnis: Zaehler springen auf unendlich
 const SLAM_AT = [0.0, 0.3, 0.6]; // Hook: Karten schlagen ein
+const STOP_LOCK = 0.45; // Konterspiel: Fadenkreuz/Symbol rastet auf der Zielkarte ein
+const STOP_ROW = 0.6; // Konterspiel: erste Antwort-Zeile
 
-type Kind = "hook" | "piece" | "needs" | "step" | "result" | "cta";
+type Kind = "hook" | "piece" | "needs" | "step" | "result" | "stop" | "cta";
 interface DBeat {
   kind: Kind;
   base: number;
@@ -132,7 +138,21 @@ export function detailScript(c: Combo): DBeat[] {
   if (needs.length) {
     // nicht mitten im Manasymbol kuerzen ("at least {3}" -> "at least")
     const t = needs[0].length <= 80 ? needs[0] : trimClause(needs[0], 70);
-    beats.push({ kind: "needs", base: 2.2 + Math.min(needs.length, 4) * 0.45, say: /^you\b/i.test(t) ? `Make sure ${lcFirst(t)}.` : `You also need: ${lcFirst(t)}.` });
+    // Ausgangslage einer Combo-Karte kurz und mit Kurzname: "The Skeleton starts in the graveyard."
+    const placed = c.cards.find((k) => t.startsWith(`${k.shortName} `));
+    const rest = placed ? t.slice(placed.shortName.length + 1) : "";
+    const nick = placed ? comboCardNick(c, placed) : "";
+    const say = placed
+      ? /^exiled by /.test(rest)
+        ? `${cap(nick)} is exiled with ${(() => {
+            const host = c.cards.find((k) => k.shortName === rest.slice(10) || k.name === rest.slice(10));
+            return host ? comboCardNick(c, host) : rest.slice(10);
+          })()}.`
+        : `${cap(nick)} starts ${rest}.`
+      : /^you\b/i.test(t)
+        ? `Make sure ${lcFirst(t)}.`
+        : `You also need: ${lcFirst(t)}.`;
+    beats.push({ kind: "needs", base: 2.2 + Math.min(needs.length, 4) * 0.45, say });
   }
   const shorten = (s: string) => c.cards.reduce((t, k) => t.split(k.name).join(k.shortName), s);
   const steps = c.steps.slice(0, 5).filter((s) => !/^repeat\.?$/i.test(s.trim())).slice(0, 3);
@@ -149,9 +169,55 @@ export function detailScript(c: Combo): DBeat[] {
     base: 2.8,
     say: startsWithVerb(lower) ? `${repeat ? "Repeat it to" : "That lets you"} ${lower}.` : `${repeat ? "Repeat it for" : "That gives you"} ${lower}.`,
   });
-  beats.push({ kind: "cta", base: 2.6, say: "Would you play this?" });
-  return beats;
+  // Konterspiel: ein Satz, die Antworten stehen im Bild. Hintergrund = Kunst der Zielkarte.
+  const stops = pickCounterplay(c, 3);
+  if (stops.length) beats.push({ kind: "stop", base: 3.4, say: comboWeaknessLine(c), card: stopCard(stops) });
+  beats.push({ kind: "cta", base: 2.2, say: "Would you play this?" });
+  return fitBudget(c, beats);
 }
+
+/** Ziel-Laenge mit Stimme (Instagram: kurz halten) */
+const BUDGET_SEC = 38;
+/** Geschaetzte Laenge (Kokoro spricht ~16 Zeichen/s, plus Luft), wie timeBeats */
+const estimate = (beats: DBeat[]) => beats.reduce((t, b) => t + Math.max(b.base, b.say.length / 16 + 0.4), 0);
+
+/**
+ * Zu lang? Der Reihe nach kuerzen, bis es passt:
+ *  1. dritten Loop-Schritt weglassen (steht ohnehin in der Caption), Zaehler laufen trotzdem bis ∞
+ *  2. Schwachstellen-Satz ohne Nachsatz ("... and the loop stops")
+ */
+function fitBudget(c: Combo, beats: DBeat[]): DBeat[] {
+  let out = beats;
+  const steps = out.filter((b) => b.kind === "step");
+  if (estimate(out) > BUDGET_SEC && steps.length > 2) {
+    const last = steps[steps.length - 1];
+    out = out.filter((b) => b !== last);
+  }
+  const stop = out.find((b) => b.kind === "stop");
+  if (stop && estimate(out) > BUDGET_SEC) stop.say = comboWeaknessLine(c, { short: true });
+  return out;
+}
+
+/** Karte, die die beste Antwort trifft (fuer Bild + Hintergrund); sonst die erste getroffene */
+const stopCard = (items: CounterplayItem[]): number | undefined => items.find((x) => x.card != null)?.card;
+
+/** Symbole je Art der Antwort (SVG, 100x100, Strichzeichnung in currentColor) */
+const KIND_ICON: Record<CounterplayItem["kind"], string> = {
+  // Fadenkreuz
+  removal: `<circle cx="50" cy="50" r="30" fill="none" stroke-width="9"/><circle cx="50" cy="50" r="6"/><path d="M50 6v22M50 72v22M6 50h22M72 50h22" stroke-width="9"/>`,
+  // Grabstein mit Pfeil ins Exil
+  graveyard: `<path d="M26 88V44a24 24 0 0 1 48 0v44z" fill="none" stroke-width="8"/><path d="M38 52h24M50 40v26" stroke-width="7"/><path d="M14 88h72" stroke-width="8"/>`,
+  // Durchgestrichener Kreis (Konter)
+  counter: `<circle cx="50" cy="50" r="36" fill="none" stroke-width="10"/><path d="M25 75L75 25" stroke-width="10"/>`,
+  // Schloss (Stax)
+  stax: `<rect x="22" y="46" width="56" height="42" rx="8"/><path d="M34 46V34a16 16 0 0 1 32 0v12" fill="none" stroke-width="9"/>`,
+  // Schild (Kampf/Timing)
+  timing: `<path d="M50 8l34 12v24c0 22-15 38-34 48C31 82 16 66 16 44V20z" fill="none" stroke-width="8"/><path d="M50 30v24M50 66v4" stroke-width="9"/>`,
+  // Herz durchgestrichen (Lebensgewinn)
+  lifegain: `<path d="M50 84L18 52a18 18 0 0 1 32-24 18 18 0 0 1 32 24z" fill="none" stroke-width="8"/><path d="M20 80L80 20" stroke-width="9"/>`,
+  other: `<circle cx="50" cy="50" r="36" fill="none" stroke-width="9"/><path d="M50 28v28M50 66v6" stroke-width="10"/>`,
+};
+const kindSvg = (k: CounterplayItem["kind"], cls = "") => `<svg class="ki ${cls}" viewBox="0 0 100 100" fill="currentColor" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${KIND_ICON[k] ?? KIND_ICON.other}</svg>`;
 
 /** Laufende Zaehler (Loop-Durchgaenge) ab Beginn des Loops; gleiche Formel im Browser */
 function loopCount(p: number): number {
@@ -184,6 +250,12 @@ function detailCues(beats: TBeat[], ncards: number): { cues: Cue[]; impacts: [nu
         break;
       case "needs":
         for (let k = 0; k < 4; k++) cues.push({ at: b.start + 0.45 + k * 0.45, kind: "pop", gain: 0.55 });
+        break;
+      case "stop":
+        // Fadenkreuz rastet ein, dann je Antwort ein Pop
+        cues.push({ at: b.start + STOP_LOCK, kind: "thud", gain: 0.8 });
+        impacts.push([b.start + STOP_LOCK, 0.2]);
+        for (let k = 0; k < 3; k++) cues.push({ at: b.start + STOP_ROW + k * 0.4, kind: "pop", gain: 0.55 });
         break;
       case "step":
         cues.push({ at: b.start + 0.05 + LAND, kind: "pop", gain: 0.6 });
@@ -304,6 +376,35 @@ function sceneHtml(b: TBeat, idx: number, beats: TBeat[], c: Combo, accent: stri
           .map((r) => `<div>${escapeHtml(r)}</div>`)
           .join("")}</div>
       </section>`;
+    case "stop": {
+      const items = pickCounterplay(c, 3);
+      const top = items[0];
+      const ti = b.card;
+      // Zielkarte gross mit Fadenkreuz (Entfernung) bzw. Symbol der besten Antwort; ohne Zielkarte alle Karten
+      const hero =
+        ti != null
+          ? `<div class="sc anim" data-d="0.02" data-s="0.75"><div class="scw">${cardImg(ti, "")}${
+              top.kind === "removal" && top.card === ti
+                ? `<div class="xh anim" data-d="${STOP_LOCK - 0.2}" data-s="2.4">${kindSvg("removal")}</div>`
+                : `<div class="sbadge anim" data-d="${STOP_LOCK - 0.2}" data-s="2.2">${kindSvg(top.kind)}</div>`
+            }</div></div>`
+          : `<div class="nfan">${c.cards.map((_, i) => `<div class="nc anim" data-d="${0.05 + i * 0.08}" data-s="0.7" style="--x:${(i - (n - 1) / 2) * 280}px;width:250px;margin-left:-125px">${cardImg(i, "")}</div>`).join("")}</div>`;
+      const row = (it: CounterplayItem, i: number) => {
+        const when = it.when && /^(in response|before combat|before it starts)$/.test(it.when) ? ` <span class="sw">${escapeHtml(it.when)}</span>` : "";
+        const sub = [it.why ?? it.hint, it.examples?.length ? `e.g. ${it.examples.slice(0, 2).join(", ")}` : ""].filter(Boolean).join(" · ");
+        const art = it.card != null ? c.cards[it.card]?.art : undefined;
+        return `<div class="need srow anim${i === 0 ? " best" : ""}" data-d="${STOP_ROW + i * 0.4}" data-x="-80">
+          <span class="ck sk">${kindSvg(it.kind)}</span>
+          <span class="nt fit" data-max="46" data-min="26"><b>${escapeHtml(it.answer)}</b>${when}${sub ? `<small>${manaHtml(sub)}</small>` : ""}</span>
+          ${art ? `<span class="th" style="background-image:url('${escapeHtml(art)}')"></span>` : ""}
+        </div>`;
+      };
+      return `<section ${attrs}>
+        <div class="chip anim" data-d="0" data-y="-30">HOW TO STOP IT</div>
+        ${hero}
+        <div class="needs stops">${items.map(row).join("")}</div>
+      </section>`;
+    }
     case "cta": {
       const price = c.priceEur != null ? `<div class="pill anim" data-d="0.75" data-s="0.5">Whole combo ≈ €${c.priceEur.toFixed(2)}</div>` : "";
       return `<section ${attrs}>
@@ -343,6 +444,22 @@ function pageHtml(c: Combo, beats: TBeat[], total: number, impacts: [number, num
   .need { display: flex; align-items: center; gap: 26px; background: rgba(8,8,14,.72); border-radius: 22px; padding: 22px 28px; border: 3px solid rgba(255,255,255,.12); }
   .need .ck { flex: none; width: 74px; height: 74px; border-radius: 50%; background: ${hi}; color: #111; font-size: 50px; font-weight: 900; display: flex; align-items: center; justify-content: center; }
   .need .nt { display: block; max-height: 190px; overflow: hidden; font-weight: 800; line-height: 1.18; }
+  /* Konterspiel (gleiche Checkliste wie "YOU ALSO NEED") */
+  .sc { position: absolute; left: 0; right: 0; top: 215px; height: 470px; display: flex; justify-content: center; }
+  .scw { position: relative; width: 330px; }
+  .xh { position: absolute; left: 50%; top: 31%; width: 230px; height: 230px; margin: -115px 0 0 -115px; color: #FF3B3B; filter: drop-shadow(0 0 10px rgba(0,0,0,.9)) drop-shadow(0 0 22px #FF3B3B); }
+  .sbadge { position: absolute; right: -50px; bottom: -30px; width: 150px; height: 150px; border-radius: 50%; padding: 26px; background: #FF3B3B; color: #fff; border: 6px solid #111; box-shadow: 0 16px 50px rgba(0,0,0,.6); }
+  .ki { display: block; width: 100%; height: 100%; }
+  .stops { top: 720px; gap: 20px; }
+  .srow { padding: 18px 22px; }
+  .srow .sk { background: rgba(255,255,255,.14); color: ${hi}; padding: 13px; border: 3px solid ${hi}; }
+  .srow.best { border-color: ${hi}; background: rgba(20,16,4,.82); }
+  .srow.best .sk { background: ${hi}; color: #111; }
+  .srow .nt { flex: 1; max-height: 200px; }
+  .srow .nt b { font-weight: 900; }
+  .srow .sw { color: ${hi}; font-weight: 900; }
+  .srow small { display: block; margin-top: 6px; font-size: .62em; font-weight: 700; line-height: 1.2; color: rgba(255,255,255,.78); }
+  .srow .th { flex: none; width: 118px; height: 118px; border-radius: 16px; background-size: cover; background-position: center; border: 3px solid rgba(255,255,255,.35); }
   /* Loop */
   .ctrs { position: absolute; left: 40px; right: 40px; top: 215px; display: flex; justify-content: center; gap: 18px; }
   .ctr { display: flex; flex-direction: column; align-items: center; min-width: 260px; padding: 10px 26px; border-radius: 18px; background: rgba(8,8,14,.75); border: 3px solid ${accent}; }
