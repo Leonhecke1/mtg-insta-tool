@@ -222,7 +222,7 @@ export function buildCharacters(scene, ctx) {
       if (k !== last) { gazeSegs[who].push({ at: t, key: k }); last = k; }
     }
   }
-  const GAZE_BLEND = 0.6;
+  const GAZE_BLEND = 0.7;
   const lookSmooth = (who, t) => {
     const segs = gazeSegs[who];
     let j0 = 0;
@@ -276,7 +276,7 @@ export function buildCharacters(scene, ctx) {
       }
     }
     if (l.who === who && l.gesture) {
-      const ramp = Math.min(0.7, l.dur * 0.3);
+      const ramp = Math.min(0.75, l.dur * 0.35);
       w = easeInOut(lt / ramp) * easeInOut((l.dur - lt) / ramp);
       const g = l.gesture, wob = Math.sin(t * 1.5) * 0.012;
       const toward = (p, reach) => { const sh = c.arms.find((a) => a.side === inw).shoulder; const d = toLocal(who, p).sub(sh); d.setLength(Math.min(reach, d.length())); return sh.clone().add(d); };
@@ -306,8 +306,8 @@ export function buildCharacters(scene, ctx) {
     const i = TL.lineAt(t), l = L[i], lt = t - l.start;
     const res = { rest: 1, open: 0, point: 0, fist: 0, palm: new THREE.Vector3(-side * 0.35, -1, 0.05).normalize() };
     if (l.who !== who || !l.gesture) return res;
-    const ramp = Math.min(0.55, l.dur * 0.25);
-    const w = easeInOut((lt - 0.1) / ramp) * easeInOut((l.dur - 0.15 - lt) / ramp);
+    const ramp = Math.min(0.5, l.dur * 0.25);
+    const w = easeInOut((lt - 0.15) / ramp) * easeInOut((l.dur - 0.25 - lt) / ramp);
     const g = l.gesture;
     let pose = "rest", palm = null;
     if (inner) {

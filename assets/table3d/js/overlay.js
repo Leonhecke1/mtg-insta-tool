@@ -9,7 +9,7 @@ export function makeOverlay(ctx) {
   function finFrame(t) {
     for (const f of fins) {
       const l = L[f.i], lt = t - l.start;
-      const o = lt < 0 ? 0 : easeOutBack(clamp01((lt - 0.45) / 0.4)) * easeInOut(clamp01((l.dur - lt) / 0.3));
+      const o = lt < 0 ? 0 : easeOutBack(clamp01((lt - 0.45) / 0.60), 0.6) * easeInOut(clamp01((l.dur - lt) / 0.3));
       f.el.style.opacity = clamp01(o).toFixed(3);
       f.el.style.visibility = o > 0 ? "visible" : "hidden";
       f.el.firstElementChild.style.transform = `translateX(-50%) scale(${(0.6 + 0.4 * o).toFixed(3)})`;
@@ -27,36 +27,36 @@ export function makeOverlay(ctx) {
       const lt = t - l.start, end = l.start + l.dur;
       const contIn = prev && prev.head === l.head && prev.pop == null;
       const contOut = next && next.head === l.head && next.pop == null;
-      const inW = contIn ? (lt >= 0 ? 1 : 0) : easeOutBack(clamp01(lt / 0.42), 1.7);
-      const fadeIn = contIn ? (lt >= 0 ? 1 : 0) : easeOut(clamp01(lt / 0.25));
-      const outW = contOut ? (t < end ? 1 : 0) : easeInOut(clamp01((end - t) / 0.3));
+      const inW = contIn ? (lt >= 0 ? 1 : 0) : easeOutBack(clamp01(lt / 0.63), 0.6);
+      const fadeIn = contIn ? (lt >= 0 ? 1 : 0) : easeOut(clamp01(lt / 0.4));
+      const outW = contOut ? (t < end ? 1 : 0) : easeInOut(clamp01((end - t) / 0.45));
       const o = lt < 0 ? 0 : fadeIn * outW;
       h.el.style.opacity = o.toFixed(3);
       if (o <= 0) { h.el.style.visibility = "hidden"; continue; }
       h.el.style.visibility = "visible";
       let sc = 0.6 + 0.4 * inW, ty = (1 - inW) * -30;
       if (l.head === "result") {
-        const hit = clamp01((lt - 0.35) / 0.22);
+        const hit = clamp01((lt - 0.35) / 0.4);
         const inf = h.el.querySelector(".inf");
         if (inf) inf.style.transform = `scale(${(2.2 - 1.2 * easeOut(hit)).toFixed(3)})`, (inf.style.opacity = hit.toFixed(3));
         const burst = h.el.querySelector(".burst");
-        if (burst) { burst.style.opacity = (0.9 * clamp01((lt - 0.3) / 0.3) * (0.75 + 0.25 * Math.sin(t * 3))).toFixed(3); burst.style.transform = `rotate(${(t * 14).toFixed(2)}deg)`; }
-        h.el.querySelectorAll(".hl1").forEach((r, k) => { const p = easeOutBack(clamp01((lt - 0.6 - k * 0.18) / 0.4)); r.style.opacity = clamp01((lt - 0.6 - k * 0.18) / 0.2).toFixed(3); r.style.transform = `translateY(${((1 - p) * 40).toFixed(1)}px)`; });
+        if (burst) { burst.style.opacity = (0.9 * clamp01((lt - 0.3) / 0.3) * (0.8 + 0.2 * Math.sin(t * 1.8))).toFixed(3); burst.style.transform = `rotate(${(t * 7).toFixed(2)}deg)`; }
+        h.el.querySelectorAll(".hl1").forEach((r, k) => { const p = easeOutBack(clamp01((lt - 0.7 - k * 0.28) / 0.60), 0.6); r.style.opacity = clamp01((lt - 0.7 - k * 0.28) / 0.2).toFixed(3); r.style.transform = `translateY(${((1 - p) * 40).toFixed(1)}px)`; });
         sc = 1; ty = 0;
       } else if (l.head === "loop") {
         const ctr = h.el.querySelector(".ctr");
         if (ctr) {
           ctr.textContent = String(loopIdx[h.i]);
-          const k = clamp01(lt / 0.3);
+          const k = clamp01(lt / 0.5);
           ctr.style.display = "inline-block";
-          ctr.style.transform = `scale(${(1 + 0.35 * (1 - easeOut(k))).toFixed(3)})`;
+          ctr.style.transform = `scale(${(1 + 0.18 * (1 - easeOut(k))).toFixed(3)})`;
         }
       } else if (l.head === "cta") {
         sc *= 1 + 0.02 * Math.sin(t * 4);
       }
       // Zeilen (needs/plan) nacheinander
       if (l.head === "needs" || l.head === "plan") {
-        h.el.querySelectorAll(".hl1").forEach((r, k) => { const p = easeOutBack(clamp01((lt - 0.25 - k * 0.2) / 0.4)); r.style.opacity = clamp01((lt - 0.25 - k * 0.2) / 0.2).toFixed(3); r.style.transform = `translateX(${((1 - p) * -60).toFixed(1)}px)`; });
+        h.el.querySelectorAll(".hl1").forEach((r, k) => { const p = easeOutBack(clamp01((lt - 0.25 - k * 0.2) / 0.60), 0.6); r.style.opacity = clamp01((lt - 0.25 - k * 0.2) / 0.2).toFixed(3); r.style.transform = `translateX(${((1 - p) * -60).toFixed(1)}px)`; });
       }
       h.el.style.transform = `translateY(${ty.toFixed(1)}px) scale(${sc.toFixed(3)})`;
     }
@@ -71,9 +71,9 @@ export function makeOverlay(ctx) {
       if (o <= 0) continue;
       s.rows.forEach((r, k) => {
         const a = SPEC.STOP3.ROW + k * SPEC.STOP3.ROW_GAP;
-        const p = easeOutBack(clamp01((lt - a) / 0.4));
+        const p = easeOutBack(clamp01((lt - a) / 0.60), 0.6);
         r.style.opacity = clamp01((lt - a) / 0.2).toFixed(3);
-        r.style.transform = `translateX(${((1 - p) * 80).toFixed(1)}px)`;
+        r.style.transform = `translateX(${((1 - p) * 50).toFixed(1)}px)`;
       });
     }
   }
@@ -92,7 +92,7 @@ export function makeOverlay(ctx) {
     const fadeIn = clamp01(t / 0.25);
     subEl.style.opacity = fadeIn.toFixed(3);
     const turn = i > 0 && L[i - 1].who !== l.who;
-    const pop = i === 0 ? 0.92 + 0.08 * easeOutBack(clamp01(lt / 0.3)) : turn ? 1 - 0.05 * Math.exp(-lt * 10) * (lt < 0.5 ? Math.cos(lt * 18) : 0) : 1;
+    const pop = i === 0 ? 0.92 + 0.08 * easeOutBack(clamp01(lt / 0.45), 0.6) : turn ? 1 - 0.025 * Math.exp(-lt * 6) * (lt < 0.8 ? Math.cos(lt * 10) : 0) : 1;
     subEl.style.transform = `scale(${pop.toFixed(4)})`;
     subEl.style.boxShadow = `0 14px 0 rgba(0,0,0,.28), inset 0 -10px 0 ${col.main}55`;
     const x = Math.max(40, Math.min(868, speakerScreenX - 56 - 30));
