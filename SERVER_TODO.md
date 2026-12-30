@@ -240,6 +240,24 @@ Läuft ohne GPU (Puppeteer + ffmpeg wie die anderen Reels), Rendern ~100 s für 
 - [ ] Test: in den Optionen Combo-Reel-Stil „Tisch" wählen, ein Combo-Reel erzeugen, Log zeigt
   `[table] combo …: NN s, Mund: rhubarb` (bei `amplitude` fehlt Rhubarb). Stil danach zurückstellen, Entwurf ablehnen
 
+## 8f. Neu: Textmarker per OCR (Detail- und Tisch-Reels)
+
+Die Markierung im Kartenbild sucht die Fähigkeit jetzt per Texterkennung (`src/render/cardOcr.ts`,
+tesseract.js 7.0.0, Apache-2.0, läuft als WASM in Node, keine GPU, kein System-Tesseract nötig).
+Nicht sicher gefunden → keine Markierung (Kamera zoomt weniger, der neu gesetzte Text erklärt), Log:
+`[ocr] <Karte>: Faehigkeit nicht sicher im Bild gefunden ...`. Bei Sonderdrucken (Showcase, randlos,
+Secret Lair, dunkle Rahmen) wird automatisch ein normaler Druck mit hellem Textkasten genommen.
+
+- [ ] `npm ci` (neue Pakete: `tesseract.js`, `@tesseract.js-data/eng` = englische Erkennungsdaten
+  ~11 MB in `node_modules`, `pngjs`, `jpeg-js`). Zur Laufzeit wird **nichts** heruntergeladen.
+  Das Postinstall-Skript von tesseract.js ist nur ein Spendenhinweis und darf übersprungen werden.
+- [ ] Cache-Ordner `data/ocr/` (bzw. `$DATA_DIR/ocr`) muss beschreibbar sein: je Druckversion ein
+  kleines JSON (Wortboxen) + Druckwahl. Erste Erkennung ~1 s je Karte, danach aus dem Cache.
+  Kann jederzeit gelöscht werden.
+- [ ] Speicher: der OCR-Worker (WASM) läuft nur während des Kartenladens und beendet sich 20 s nach der letzten Karte selbst.
+- [ ] Test (fragt Scryfall ~40x, einmalig): `npx ts-node --transpile-only scripts/test-highlight.ts`
+  → `out/highlight-test/contact-sheet.png` ansehen (gelbe/blaue Kästen = Markierung).
+
 ## 9. Nach dem Test an Leon zurückmelden
 
 - Was läuft, was nicht (mit Logzeilen, ohne Secrets)

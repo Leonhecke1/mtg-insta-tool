@@ -1,5 +1,5 @@
-import { scryfall } from "../news/news";
 import { escapeHtml } from "./components";
+import { locateAbilities, Rect } from "./cardOcr";
 import { activatedEffect, asWhichClause, lcFirst, startsWithVerb } from "../skills/narration";
 import { spokenAbility, spokenCost, trimClause } from "./comboReel";
 
@@ -27,10 +27,13 @@ export const PANEL_AT = 1.75; // neu gesetzter Text erscheint
 
 /** Zusatzinfos je Karte fuer die Markierung im Kartenbild */
 export interface CardInfo {
-  src: string; // data:-URL (gleiche Herkunft, sonst darf Canvas die Pixel nicht lesen)
-  paraLens: number[]; // Zeichen je Absatz im Regeltext (wie gedruckt, mit Erinnerungstext)
-  flavorLens: number[];
-  spans: [number, number][]; // je gezeigter Faehigkeit: erster/letzter Absatz
+  src: string; // data:-URL des Kartenbilds (Druckversion/Seite, auf die sich marks beziehen)
+  /** je gezeigter Faehigkeit: Rechtecke je Textzeile in Kartenbruchteilen (per OCR, siehe cardOcr.ts); leer = nicht sicher gefunden */
+  marks: Rect[][];
+  /** Textbereich der Karte (Kamera-Ziel, wenn nichts markiert wird) */
+  box: { y0: number; y1: number };
+  /** dunkler Textkasten: Marker hellt auf statt zu multiplizieren */
+  dark?: boolean;
   /** feste Kamera-Ziel-Box in Kartenbruchteilen (statt Textzeilen), z. B. die Manakosten */
   focus?: { x0: number; x1: number; y0: number; y1: number };
 }
@@ -93,63 +96,25 @@ export function cardImg(i: number, cls: string): string {
 
 // --- Kartendaten laden -------------------------------------------------------
 
-const UA = "mtg-insta-tool/0.1";
-
-async function dataUrl(url: string): Promise<string | null> {
-  try {
-    const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "image/*" } });
-    if (!res.ok) return null;
-    const type = res.headers.get("content-type") ?? (url.includes(".png") ? "image/png" : "image/jpeg");
-    return `data:${type};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Bild in hoher Aufloesung (PNG, 745x1040, sonst wird der Kartentext beim Zoomen
- * matschig) als data:-URL, dazu Flavor-Text derselben Druckversion (steht im
- * Textkasten und zaehlt fuer die Zeilenzuordnung). abilities = die Faehigkeiten,
- * die markiert werden sollen (Text wie in der Oracle-Fassung).
+ * matschig) als data:-URL, dazu die Stellen im Bild, an denen die Faehigkeiten stehen
+ * (OCR, siehe cardOcr.ts; ggf. andere Druckversion mit hellem Textkasten bzw. die
+ * Rueckseite, wenn die Faehigkeit dort steht). abilities = die Faehigkeiten, die markiert
+ * werden sollen (Text wie in der Oracle-Fassung). Mit focus wird nicht gesucht.
  */
 export async function cardInfo(
-  k: { image?: string | null; oracle: string; scryfallId?: string },
+  k: { image?: string | null; oracle: string; scryfallId?: string; name?: string },
   abilities: string[],
   focus?: CardInfo["focus"]
 ): Promise<CardInfo> {
-  const id = k.scryfallId ?? k.image?.match(/\/front\/[0-9a-f]\/[0-9a-f]\/([0-9a-f-]{36})/)?.[1];
-  let flavor = "";
-  let printed = k.oracle;
-  if (id) {
-    try {
-      const sc: any = await scryfall(`https://api.scryfall.com/cards/${id}`);
-      const face = sc.card_faces?.[0];
-      flavor = sc.flavor_text ?? face?.flavor_text ?? "";
-      printed = sc.oracle_text ?? face?.oracle_text ?? printed;
-    } catch {
-      /* ohne Flavor-Text weiter */
-    }
-  }
-  const png = k.image?.replace(/\/(normal|large)\//, "/png/").replace(/\.jpg(\?|$)/, ".png$1");
-  const src = (png && (await dataUrl(png))) ?? (k.image && (await dataUrl(k.image))) ?? "";
-  // Erinnerungstext steht meist mit auf der Karte -> zaehlt mit
-  const paras = printed.split("\n").map((x) => x.trim()).filter(Boolean);
-  const spans = abilities.map((a): [number, number] => {
-    const parts = a.split(/\s*•\s*/).map((x) => strip(x).slice(0, 24)).filter((x) => x.length > 3);
-    const idx = paras.map((p, i) => (parts.some((x) => strip(p).replace(/^•\s*/, "").startsWith(x)) ? i : -1)).filter((i) => i >= 0);
-    return idx.length ? [Math.min(...idx), Math.max(...idx)] : [-1, -1];
-  });
-  return {
-    src,
-    paraLens: paras.map((p) => p.length),
-    flavorLens: flavor ? flavor.split("\n").map((x) => x.trim().length).filter(Boolean) : [],
-    spans,
-    focus,
-  };
+  const id = k.scryfallId ?? k.image?.match(/\/(?:front|back)\/[0-9a-f]\/[0-9a-f]\/([0-9a-f-]{36})/)?.[1];
+  const loc = await locateAbilities({ scryfallId: id, image: k.image, name: k.name }, focus ? [] : abilities);
+  return { src: loc.src, marks: focus ? [] : loc.marks, box: loc.box, dark: loc.dark, focus };
 }
 
 /** Kartendaten fuer die Seite (ohne Bilder, die kommen getrennt als SRC) */
-export const cardsJson = (infos: CardInfo[]) => JSON.stringify(infos.map((x) => ({ paraLens: x.paraLens, flavorLens: x.flavorLens, spans: x.spans, focus: x.focus ?? null })));
+export const cardsJson = (infos: CardInfo[]) => JSON.stringify(infos.map((x) => ({ marks: x.marks, box: x.box, dark: !!x.dark, focus: x.focus ?? null })));
 export const srcJson = (infos: CardInfo[]) => JSON.stringify(infos.map((x) => x.src));
 
 // --- Seite: CSS + JS ---------------------------------------------------------
@@ -216,94 +181,15 @@ export const DETAIL_JS = `
   }
 
   /**
-   * Textkasten und Textzeilen im Kartenbild finden, Absaetze zuordnen.
-   * Ergebnis in Kartenbruchteilen (0..1): { ok, box, lines, marks: [[{x0,x1,y0,y1}]], focus }
+   * Markierungen der Karte (vorab per OCR in Node berechnet, siehe cardOcr.ts).
+   * Ergebnis in Kartenbruchteilen (0..1): { ok, box, marks: [[{x0,x1,y0,y1}]], focus }
+   * Nicht gefunden -> keine Markierung (lieber keine als eine falsche), Kamera nur leicht auf den Textkasten.
    */
   function analyze(img, info) {
     const w = img.naturalWidth, h = img.naturalHeight;
-    const out = { ar: h / w, ok: false, box: { y0: .615, y1: .915 }, marks: [] };
-    if (!w || !h) return out;
+    const out = { ar: w && h ? h / w : 1040 / 745, ok: false, box: info.box || { y0: .615, y1: .915 }, marks: [] };
     if (info.focus) { out.marks = [[info.focus]]; out.ok = true; out.focus = info.focus; return out; }
-    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
-    const g = cv.getContext("2d"); g.drawImage(img, 0, 0);
-    let d;
-    try { d = g.getImageData(0, 0, w, h).data; } catch (e) { return out; }
-    const lum = (x, y) => { const i = (y * w + x) * 4; return .299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]; };
-    const xa = Math.round(w * .12), xb = Math.round(w * .70);
-    const rowP = (y) => { const v = []; for (let x = xa; x < xb; x += 3) v.push(lum(x, y)); v.sort((a, b) => a - b); return v[Math.floor(v.length * .7)]; };
-    // Textkasten: von 77 % der Hoehe aus nach oben/unten, solange die Zeile hell ist
-    let y = Math.round(h * .77);
-    if (rowP(y) < 135) return out;
-    const edge = (dir) => { let yy = y, bad = 0; while (yy > 0 && yy < h - 1) { yy += dir; if (rowP(yy) < 120) { if (++bad >= 3) return yy - dir * 3; } else bad = 0; } return yy; };
-    const top = edge(-1), bot = edge(1);
-    if (top / h < .5 || top / h > .72 || bot / h < .84 || bot / h > .97) return out;
-    out.box = { y0: top / h, y1: bot / h };
-    // Textzeilen: Reihen mit dunklen Pixeln (x 9..72 %, rechts unten sitzt der P/T-Kasten)
-    // (Raender des Textkastens sind bei manchen Rahmen strukturiert/dunkel -> 11 % Abstand)
-    const lx0 = Math.round(w * .11), lx1 = Math.round(w * .72), fx1 = Math.round(w * .895);
-    const rows = [];
-    for (let yy = top + 4; yy < bot - 3; yy++) {
-      let n = 0, k = 0;
-      for (let x = lx0; x < lx1; x += 2) { k++; if (lum(x, yy) < 105) n++; }
-      rows.push({ y: yy, f: n / k });
-    }
-    const lines = [];
-    let cur = null;
-    for (const r of rows) {
-      if (r.f > .006) { if (cur && r.y - cur.y1 <= 2) { cur.y1 = r.y; cur.fmax = Math.max(cur.fmax, r.f); } else { cur = { y0: r.y, y1: r.y, fmax: r.f }; lines.push(cur); } }
-    }
-    // Trennlinie vor dem Flavor-Text: sehr flach, fast durchgehend
-    let divider = -1;
-    const real = [];
-    for (const l of lines) {
-      const hgt = l.y1 - l.y0 + 1;
-      if (hgt <= 4 && l.fmax > .5) { if (divider < 0) divider = real.length; continue; }
-      if (hgt >= h * .008) real.push(l);
-    }
-    if (!real.length) return out;
-    // rechte Kante je Zeile (fuer Markerlaenge)
-    real.forEach((l) => {
-      let xr = lx0;
-      for (let yy = l.y0; yy <= l.y1; yy += 1) for (let x = fx1; x > xr; x -= 2) if (lum(x, yy) < 105) { xr = x; break; }
-      l.x1 = Math.min(fx1, xr + 4);
-      l.x0 = Math.round(w * .085);
-    });
-    const rules = divider >= 0 ? real.slice(0, divider) : real;
-    const paras = info.paraLens.concat(divider >= 0 ? [] : info.flavorLens);
-    const P = paras.length, L = rules.length;
-    out.dbg = { P, L, divider, lines: real.map((l) => [l.y0, l.y1]) };
-    if (!P || L < P) return out;
-    // Absaetze: zuerst ueber groessere Zeilenabstaende ...
-    let seg = null;
-    if (P === 1) seg = [[0, L - 1]];
-    else {
-      const gaps = rules.slice(1).map((l, k) => ({ k, g: l.y0 - rules[k].y1 }));
-      const sorted = [...gaps].sort((a, b) => b.g - a.g);
-      const chosen = sorted.slice(0, P - 1), rest = sorted.slice(P - 1);
-      const minC = Math.min(...chosen.map((x) => x.g)), maxR = rest.length ? Math.max(...rest.map((x) => x.g)) : 0;
-      if (minC >= maxR * 1.25 + 1) {
-        const cuts = chosen.map((x) => x.k).sort((a, b) => a - b);
-        seg = []; let s0 = 0;
-        cuts.forEach((k) => { seg.push([s0, k]); s0 = k + 1; });
-        seg.push([s0, L - 1]);
-      }
-    }
-    // ... sonst ueber die Zeichenzahl (Zeichen pro Zeile so waehlen, dass die Zeilenzahl passt)
-    if (!seg) {
-      let best = null;
-      for (let cpl = 16; cpl <= 80; cpl++) {
-        const cnt = paras.map((n) => Math.max(1, Math.ceil(n / cpl)));
-        const sum = cnt.reduce((a, b) => a + b, 0);
-        if (sum === L) { best = cnt; break; }
-      }
-      if (!best) return out;
-      seg = []; let s0 = 0;
-      best.forEach((n) => { seg.push([s0, s0 + n - 1]); s0 += n; });
-    }
-    out.marks = info.spans.map(([p0, p1]) => {
-      if (p0 < 0 || p1 >= seg.length) return [];
-      return rules.slice(seg[p0][0], seg[p1][1] + 1).map((l) => ({ x0: l.x0 / w, x1: l.x1 / w, y0: (l.y0 - 2) / h, y1: (l.y1 + 2) / h }));
-    });
+    out.marks = (info.marks || []).map((m) => m || []);
     out.ok = out.marks.some((m) => m.length);
     return out;
   }
@@ -320,6 +206,8 @@ export const DETAIL_JS = `
     const fw = geo.focus ? geo.focus.x1 - geo.focus.x0 : .9;
     const fitW = 850 / (fw * CW), fitH = 470 / ((y1 - y0) * CH);
     geo.zoom = Math.max(1.05, Math.min(fitW, fitH));
+    // nichts sicher gefunden: weniger weit hinein (ganzer Textkasten), erklaert wird ueber den neu gesetzten Text
+    if (!all.length) geo.zoom = Math.min(geo.zoom, 1.3);
     geo.cx = geo.focus ? (geo.focus.x0 + geo.focus.x1) / 2 : .5;
     geo.cy = (y0 + y1) / 2;
     geo.span = { y0, y1 };
@@ -334,6 +222,7 @@ export const DETAIL_JS = `
       all.forEach((m, k) => {
         const el = document.createElement("div");
         el.className = "hl"; el.dataset.k = k;
+        if (CARDS[i].dark) Object.assign(el.style, { mixBlendMode: "screen", background: "rgba(255,214,30,.42)" });
         Object.assign(el.style, { left: m.x0 * CW + "px", width: (m.x1 - m.x0) * CW + "px", top: m.y0 * CH + "px", height: (m.y1 - m.y0) * CH + "px" });
         wrap.appendChild(el);
         const ul = document.createElement("div");
