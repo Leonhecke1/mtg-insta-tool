@@ -40,19 +40,21 @@ export interface AppSettings {
    * "detail" = Test-Stil, der tiefer in die Karten geht (Zoom auf den Kartentext,
    * markierte Faehigkeit, Voraussetzungen, Loop-Zaehler). Standard: detail.
    */
-  comboReelStyle: "classic" | "detail" | "table";
+  comboReelStyle: "classic" | "detail" | "table" | "table3d";
   /**
    * Stil der Deck-Reels: "detail" (Standard) = kurz (15-25 s), Hook mit der Engine-Aussage,
    * Zoom auf die markierte Commander-Faehigkeit und 2-3 Engine-Karten, Preis am Ende.
    * "classic" = bisheriges Reel mit allen Szenen (Laenge ueber reelLength).
    */
-  deckReelStyle: "classic" | "detail" | "table";
+  deckReelStyle: "classic" | "detail" | "table" | "table3d";
   /**
    * Anteil (0-100 %) der Combo- und Deck-Reels im Tisch-Format (zwei Figuren am Spieltisch,
    * src/render/tableReel.ts), wenn kein Stil ausdruecklich gewaehlt ist. Fest je Combo-ID bzw.
    * Commander (Hash), also reproduzierbar. Stil "table" = immer Tisch-Format.
    */
   tableReelShare: number;
+  /** Tisch-Reels ueber tableReelShare: "3d" (table3dReel.ts, Standard) oder "2d" (tableReel.ts) */
+  tableReelVariant: "2d" | "3d";
   /** MTG-News (Scryfall: neue Commander, Bann-/Game-Changer-Aenderungen) */
   newsEnabled: boolean;
   newsPush: boolean;
@@ -87,6 +89,7 @@ function envDefaults(): AppSettings {
     comboReelStyle: "detail",
     deckReelStyle: "detail",
     tableReelShare: 30,
+    tableReelVariant: "3d",
     newsEnabled: true,
     newsPush: true,
     newsFeeds: [],
@@ -136,9 +139,10 @@ function sanitize(s: Partial<AppSettings>): AppSettings {
     autoReplyDelayMin: clampInt(s.autoReplyDelayMin, 1, 240, d.autoReplyDelayMin),
     autoHideSpam: typeof s.autoHideSpam === "boolean" ? s.autoHideSpam : d.autoHideSpam,
     reelLength: s.reelLength === "full" || s.reelLength === "short" ? s.reelLength : d.reelLength,
-    comboReelStyle: s.comboReelStyle === "detail" || s.comboReelStyle === "classic" || s.comboReelStyle === "table" ? s.comboReelStyle : d.comboReelStyle,
-    deckReelStyle: s.deckReelStyle === "detail" || s.deckReelStyle === "classic" || s.deckReelStyle === "table" ? s.deckReelStyle : d.deckReelStyle,
+    comboReelStyle: s.comboReelStyle === "detail" || s.comboReelStyle === "classic" || s.comboReelStyle === "table" || s.comboReelStyle === "table3d" ? s.comboReelStyle : d.comboReelStyle,
+    deckReelStyle: s.deckReelStyle === "detail" || s.deckReelStyle === "classic" || s.deckReelStyle === "table" || s.deckReelStyle === "table3d" ? s.deckReelStyle : d.deckReelStyle,
     tableReelShare: clampInt(s.tableReelShare, 0, 100, d.tableReelShare),
+    tableReelVariant: s.tableReelVariant === "2d" || s.tableReelVariant === "3d" ? s.tableReelVariant : d.tableReelVariant,
     newsEnabled: typeof s.newsEnabled === "boolean" ? s.newsEnabled : d.newsEnabled,
     newsPush: typeof s.newsPush === "boolean" ? s.newsPush : d.newsPush,
     newsFeeds: Array.isArray(s.newsFeeds)
