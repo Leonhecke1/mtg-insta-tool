@@ -121,8 +121,8 @@ export function makeCamRig(ctx) {
         fov = 50;
         break;
       case "result":
-        // leichte Untersicht, Rueckfahrt
-        ({ pos, look, fov } = twoShot(lerp(3.0, 3.3, e), 38, 1.05, 0.72, 0, e));
+        // Rueckfahrt; Kamera hoch genug, dass der Tisch das untere Drittel fuellt
+        ({ pos, look, fov } = twoShot(lerp(3.0, 3.3, e), 38, 2.3, 0.55, 0, e));
         break;
       case "cta":
         ({ pos, look, fov } = twoShot(lerp(3.1, 2.95, e), 38, 2.5, 0.52, 0.08, e));

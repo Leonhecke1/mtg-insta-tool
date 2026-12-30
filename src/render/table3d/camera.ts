@@ -87,7 +87,7 @@ export function planShots(lines: TimedLine3[], total: number): Shot[] {
     lastSingle = cur.kind === "single" ? cur.who ?? null : cur.kind === "two" ? null : lastSingle;
   });
   // Weiche Fahrt nur, wenn das Bild dabei gueltig bleibt: innerhalb derselben Karte (Ganz -> Text -> Split),
-  // Split -> Split (Kamera steht fast), zwischen Zwei-Personen-Bildern und Draufsicht.
+  // Split -> Split (Kamera steht fast) und zwischen Zwei-Personen-Bildern.
   // Sonst (Figur A <-> B, Karte <-> Figur, Zwei-Personen <-> Nah) ein harter Schnitt: eine Fahrt dazwischen
   // zeigt zwangslaeufig halbe Gesichter (auch ein schneller Reissschwenk, getestet).
   const wide = (s: Shot) => s.kind === "estab" || s.kind === "two" || s.kind === "result" || s.kind === "cta";
@@ -96,8 +96,9 @@ export function planShots(lines: TimedLine3[], total: number): Shot[] {
     const close = (s: Shot) => s.kind === "cardFull" || s.kind === "cardText" || s.kind === "cardStop";
     const sameCardClose = a.card != null && a.card === b.card && close(a) && close(b);
     const splitToSplit = a.kind === "cardSplit" && b.kind === "cardSplit" && a.who === b.who;
-    const top = (s: Shot) => s.kind === "top";
-    const smooth = sameCardClose || splitToSplit || ((wide(a) || top(a)) && (wide(b) || top(b)));
+
+    // Draufsicht immer mit Schnitt (jede Fahrt dorthin streift die Koepfe am Bildrand)
+    const smooth = sameCardClose || splitToSplit || (wide(a) && wide(b));
     if (!smooth) {
       b.blend = CUT;
       // Schnitt auf eine Karten-Nahaufnahme erst, wenn die Karte (fast) da ist (sonst leere Luft / Koepfe):
