@@ -35,6 +35,12 @@ export interface AppSettings {
   autoHideSpam: boolean;
   /** "short" ~15 s (Hook, Commander, Schluesselkarten, Preis, CTA), "full" ~24 s mit allen Szenen */
   reelLength: "short" | "full";
+  /**
+   * Stil der Combo-Reels: "classic" = bisheriger Look (eine Karte gross, Untertitel),
+   * "detail" = Test-Stil, der tiefer in die Karten geht (Zoom auf den Kartentext,
+   * markierte Faehigkeit, Voraussetzungen, Loop-Zaehler). Standard bleibt classic.
+   */
+  comboReelStyle: "classic" | "detail";
   /** MTG-News (Scryfall: neue Commander, Bann-/Game-Changer-Aenderungen) */
   newsEnabled: boolean;
   newsPush: boolean;
@@ -66,6 +72,7 @@ function envDefaults(): AppSettings {
     autoReplyDelayMin: config.autoReplyDelayMin,
     autoHideSpam: config.autoHideSpam,
     reelLength: "full",
+    comboReelStyle: "classic",
     newsEnabled: true,
     newsPush: true,
     newsFeeds: [],
@@ -115,6 +122,7 @@ function sanitize(s: Partial<AppSettings>): AppSettings {
     autoReplyDelayMin: clampInt(s.autoReplyDelayMin, 1, 240, d.autoReplyDelayMin),
     autoHideSpam: typeof s.autoHideSpam === "boolean" ? s.autoHideSpam : d.autoHideSpam,
     reelLength: s.reelLength === "full" || s.reelLength === "short" ? s.reelLength : d.reelLength,
+    comboReelStyle: s.comboReelStyle === "detail" || s.comboReelStyle === "classic" ? s.comboReelStyle : d.comboReelStyle,
     newsEnabled: typeof s.newsEnabled === "boolean" ? s.newsEnabled : d.newsEnabled,
     newsPush: typeof s.newsPush === "boolean" ? s.newsPush : d.newsPush,
     newsFeeds: Array.isArray(s.newsFeeds)

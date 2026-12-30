@@ -10,6 +10,7 @@
  *
  * Die Seite muss vor STYLE_JS definieren: TOTAL, BEATS ([{start, dur, cap, voice}]),
  * IMPACTS ([[sekunde, staerke]]). Szenen sind `.beat`-Sections in `#stage`.
+ * Eine Section mit data-cont="1" schliesst ohne Wischuebergang an die vorige an.
  */
 
 /** ab Start einer Einflug-Animation bis zur "Landung" (easeOutBack-Spitze) */
@@ -94,8 +95,8 @@ export const STYLE_JS = `
       if (!visible) { sec.style.filter = "none"; return; }
       shown = { sec, lt, dur, i };
       let dx = 0;
-      if (i < sections.length - 1 && lt > dur - WT) { const p = easeIn((lt - (dur - WT)) / WT); dx = -p * 420; blurPx = p * 40; }
-      if (i > 0 && lt < WT) { const p = 1 - easeOut(lt / WT); dx = p * 420; blurPx = p * 40; }
+      if (i < sections.length - 1 && lt > dur - WT && !sections[i + 1].dataset.cont) { const p = easeIn((lt - (dur - WT)) / WT); dx = -p * 420; blurPx = p * 40; }
+      if (i > 0 && lt < WT && !sec.dataset.cont) { const p = 1 - easeOut(lt / WT); dx = p * 420; blurPx = p * 40; }
       const push = 1 + 0.035 * clamp(lt / dur);
       stageEl.style.transform = "${STAGE} translate(" + (sx + dx) + "px," + sy + "px) rotate(" + rot + "deg) scale(" + push + ")";
       sec.style.filter = blurPx > 0.5 ? "url(#hb)" : "none";
