@@ -5,6 +5,7 @@ import puppeteer, { Browser } from "puppeteer";
 import { config } from "../config";
 import { spawnFfmpeg, writeFrame } from "./procs";
 import { Combo, comboCountLabel, comboPieceCount, comboPlacementText, comboRequirementLines, comboRequirementText } from "../combos/spellbook";
+import { comboCounterplayCaption, comboCounterplayLines, comboWeaknessLine } from "../combos/counterplay";
 import { escapeHtml } from "./components";
 import { FONT_STACK, MANA_CIRCLE_COLORS } from "./theme";
 import { ColorCode } from "../types";
@@ -26,7 +27,7 @@ const ffmpegPath: string | null = require("ffmpeg-static");
  * gelbe Untertitel Wort fuer Wort in der Bildmitte. Daten von Commander Spellbook.
  *
  *   Hook -> je Karte "PIECE i/n" -> YOU ALSO NEED (Zusatzkarte/Voraussetzungen, falls vorhanden)
- *        -> THE LOOP (Schritte + Zaehler) -> RESULT -> Preis -> Frage
+ *        -> THE LOOP (Schritte + Zaehler) -> RESULT -> HOW TO STOP IT (counterplay.ts) -> Preis -> Frage
  *
  * Kartenzahl immer ehrlich: benannte Karten + frei waehlbare Zusatzkarten (comboPieceCount).
  *
@@ -42,7 +43,7 @@ const H = 1920;
 const FPS = 30;
 const FONT = FONT_STACK.replace(/"/g, "'");
 
-type Kind = "hook" | "piece" | "need" | "step" | "result" | "price" | "cta";
+type Kind = "hook" | "piece" | "need" | "step" | "result" | "stop" | "price" | "cta";
 interface Beat {
   kind: Kind;
   base: number;
@@ -98,6 +99,7 @@ function soundCues(beats: TimedBeat[], ncards: number): { cues: Cue[]; impacts: 
         break;
       case "step":
       case "need":
+      case "stop":
         cues.push({ at: b.start + 0.05 + LAND, kind: "pop", gain: 0.6 });
         break;
       case "result": {
@@ -288,6 +290,9 @@ export function comboScript(c: Combo): { beats: Beat[]; hookScreen: string } {
         : `${repeat ? "Now just keep repeating that, and you end up with" : "And that leaves you with"} ${r}.`;
     })(),
   });
+  // Konterspiel: wie man die Combo stoppt (counterplay.ts)
+  const stop = comboCounterplayLines(c, 3).map((l) => trimClause(l, 80));
+  if (stop.length) beats.push({ kind: "stop", base: 3, say: comboWeaknessLine(c), lines: stop });
   if (c.priceEur != null) {
     const amount = c.priceEur < 1 ? `${Math.round(c.priceEur * 100)} cents` : `${Math.round(c.priceEur)} euros`;
     // Spellbook-Preis gilt nur fuer die benannten Karten, nicht fuer die frei waehlbare
@@ -338,6 +343,11 @@ function sceneHtml(b: TimedBeat, c: Combo, hookScreen: string): string {
         <div class="need">${(b.lines ?? []).map((l, i) => `<div class="anim${i < (c.requires ?? []).length ? " pick" : ""}" data-d="${0.1 + i * 0.15}" data-y="40">${escapeHtml(l)}</div>`).join("")}</div>
       </section>`;
     }
+    case "stop":
+      return `<section ${attrs}>
+        <div class="chip anim" data-d="0" data-y="-30">HOW TO STOP IT</div>
+        <div class="need">${(b.lines ?? []).map((l, i) => `<div class="anim${i === 0 ? " pick" : ""}" data-d="${0.1 + i * 0.15}" data-y="40">${escapeHtml(l)}</div>`).join("")}</div>
+      </section>`;
     case "step": {
       const k = b.card != null ? c.cards[b.card] : undefined;
       return `<section ${attrs}>
@@ -595,6 +605,11 @@ export function comboCaption(c: Combo): { caption: string; firstComment: string;
     `${comboCountLabel(c).replace(/^./, (x) => x.toUpperCase())}.`,
     c.steps.slice(0, 3).map((s) => c.cards.reduce((t, x) => t.split(x.name).join(x.shortName), s)).join(" "),
     need.length ? `What you need: ${need.join("; ")}.` : "",
+    // Konterspiel (counterplay.ts): die 1-2 besten Antworten
+    (() => {
+      const stop = comboCounterplayCaption(c, 2);
+      return stop ? `How to stop it: ${stop}.` : "";
+    })(),
     c.priceEur != null
       ? flexible
         ? `The named cards are about €${c.priceEur.toFixed(2)} on Cardmarket, plus your pick.`
