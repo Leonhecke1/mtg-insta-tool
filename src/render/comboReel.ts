@@ -13,7 +13,7 @@ import { manaToWords, reelCoverPath, speakable, synthesizeVoices } from "./reel"
 import { humanize } from "../skills/human";
 import { buildSoundtrack, Cue } from "./sound";
 import { activatedEffect, asWhichClause, asYouClause, end, lcFirst, startsWithVerb } from "../skills/narration";
-import { audioArgs, LAND, STYLE_HTML, STYLE_JS, styleCss } from "./reelStyle";
+import { audioArgs, LAND, STYLE_HTML, STYLE_JS, styleCss, videoEncodeArgs } from "./reelStyle";
 import { getSettings } from "../settings/appSettings";
 import { buildDetailComboReel } from "./comboReelDetail";
 import { buildTableComboReel, useTableFormat } from "./tableReel";
@@ -508,15 +508,18 @@ export async function renderComboVideo(o: {
 }): Promise<{ video: string; cover: string | null }> {
   if (!ffmpegPath) throw new Error("ffmpeg-static binary not available on this platform");
   const { dir, video, total, voices, onProgress } = o;
-  const frames = Math.round(total * FPS);
+  // Bewegungsunschaerfe (REEL_MOTION_BLUR=2): doppelt so viele Bilder rendern, ffmpeg mischt je zwei
+  const blend = config.reelMotionBlur;
+  const rfps = FPS * blend;
+  const frames = Math.round(total * rfps);
   // Soundeffekte + Untermalung (im Code erzeugt), Musik wird unter der Stimme leiser
   const sfxFile = path.join(dir, "sfx.wav");
   const musicFile = path.join(dir, "music.wav");
   buildSoundtrack(o.cues, total, o.resolveAt, sfxFile, musicFile);
 
   const spoken = voices.flatMap((v, i) => (v ? [{ file: v.file, at: o.starts[i] + 0.1 }] : []));
-  const args = ["-y", "-f", "image2pipe", "-framerate", String(FPS), "-c:v", "mjpeg", "-i", "-", ...audioArgs(sfxFile, musicFile, spoken, total)];
-  args.push("-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-r", String(FPS), "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", video);
+  const args = ["-y", "-f", "image2pipe", "-framerate", String(rfps), "-c:v", "mjpeg", "-i", "-", ...audioArgs(sfxFile, musicFile, spoken, total)];
+  args.push(...videoEncodeArgs(FPS, blend), "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", video);
 
   const { proc: ff, done } = spawnFfmpeg(ffmpegPath, args);
 
@@ -528,10 +531,10 @@ export async function renderComboVideo(o: {
     await page.setViewport({ width: W, height: H, deviceScaleFactor: 1 });
     await page.setContent(o.html, { waitUntil: "networkidle0", timeout: 90_000 });
     await page.evaluate("window.assetsReady()");
-    const coverFrame = Math.min(frames - 1, Math.round(o.coverAt * FPS));
+    const coverFrame = Math.min(frames - 1, Math.round(o.coverAt * rfps));
     for (let f = 0; f < frames; f++) {
-      if (f % 15 === 0) onProgress(`${o.label ?? "Combo-Reel"}: Bild ${f + 1} von ${frames}`, 0.1 + 0.85 * (f / frames));
-      await page.evaluate(`window.renderAt(${(f / FPS).toFixed(4)})`);
+      if (f % (15 * blend) === 0) onProgress(`${o.label ?? "Combo-Reel"}: Bild ${f + 1} von ${frames}`, 0.1 + 0.85 * (f / frames));
+      await page.evaluate(`window.renderAt(${(f / rfps).toFixed(4)})`);
       const buf = (await page.screenshot({ type: "jpeg", quality: 90 })) as Buffer;
       if (f === coverFrame) fs.writeFileSync(cover, buf);
       await writeFrame(ff, done, buf);

@@ -33,6 +33,8 @@ import { newsCaption, renderNewsGraphic, renderSpoilerCarousel } from "./render/
 import { applyPronunciation, DEFAULT_RULES, getRules, saveRules } from "./settings/pronunciation";
 import * as fs from "fs";
 import { authEnabled, handleLogin, handleLogout, requireAuth } from "./auth";
+import { ttsCheck } from "./ttsCheck";
+import { lastDialogueVoices } from "./render/table/voices";
 import {
   addSubscription,
   notify,
@@ -546,6 +548,15 @@ app.post("/api/news/custom", (req, res) => {
     return draftNewsItem(item, format, report);
   }, { notifyOnDone: (r) => `${r.label} wartet auf Freigabe.`, summary: (r) => `Entwurf in der Freigabe: ${r.label}` });
   res.status(202).json({ taskId: task.id });
+});
+
+// --- Sprachausgabe pruefen: Engine, Kokoro-Stimmen, Stimmen der Tisch-Reel-Figuren (wie npm run tts-check) ---
+app.get("/api/settings/tts", async (_req, res) => {
+  try {
+    res.json({ ...(await ttsCheck()), lastTableReel: lastDialogueVoices });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+  }
 });
 
 // --- Einstellungen aus der App (Automatik, Wochenplan ...) ---

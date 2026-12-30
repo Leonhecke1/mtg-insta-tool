@@ -8,17 +8,72 @@ Aufruf (vom Node-Server):
 job.json: {"texts": ["...", ...], "outDir": "...", "prefix": "voice-",
            "model": "/opt/kokoro/kokoro-v1.0.int8.onnx", "voices": "/opt/kokoro/voices-v1.0.bin",
            "voice": "am_michael", "speed": 1.0,
-           "voiceList": ["af_heart", "am_michael", ...]}   (optional)
+           "roles": {"A": "af_heart", "B": "am_michael"}, "roleList": ["A", "B", ...],  (optional)
+           "voiceList": ["af_heart", "am_michael", ...],                              (optional, alt)
+           "listVoices": false}                                                        (optional)
 
 Laedt das Modell EINMAL pro Reel und schreibt <outDir>/<prefix><i>.wav je Text.
-Eine Zeile "OK <i>" pro fertiger Datei auf stdout. Ohne voiceList ist die Stimme
-eine feste Voreinstellung: jede Szene klingt gleich. Mit voiceList (parallel zu
-texts, leere Eintraege = voice) spricht jeder Text mit eigener Stimme, z. B. die
-zwei Figuren im Tisch-Reel (src/render/tableReel.ts).
+Ausgabe auf stdout (zeilenweise):
+  VOICES a,b,c        Stimmen in der voices-Datei (get_voices)
+  WARN <text>         angeforderte Stimme fehlt / wurde ersetzt
+  ROLES {json}        tatsaechlich benutzte Stimmen: {"narrator": .., "A": .., "B": ..}
+  OK <i>              Datei i fertig
+
+Ohne roles/voiceList spricht jeder Text mit "voice" (Erzaehler der Detail-Reels).
+Mit roles + roleList (parallel zu texts) spricht jede Figur des Tisch-Reels mit eigener
+Stimme. Fehlt eine angeforderte Stimme in der voices-Datei, nimmt das Skript eine andere
+vorhandene (fuer die zweite Figur moeglichst anderes Geschlecht als die erste) statt
+abzubrechen. Gibt es nur eine Stimme, bekommen beide dieselbe ("same": true in ROLES);
+dann verschiebt der Node-Server eine Figur per ffmpeg (src/render/table/voices.ts).
+listVoices: nur VOICES + ROLES ausgeben, nichts vertonen (npm run tts-check).
 """
 import json
 import os
 import sys
+
+# Vorzugsreihenfolge fuer Ersatzstimmen (gut klingende englische Stimmen zuerst)
+PREFERRED = ["af_heart", "am_michael", "af_bella", "am_fenrir", "af_nicole", "am_puck", "bf_emma", "bm_george", "af_sarah", "am_adam"]
+
+
+def gender(v):
+    return v[1] if len(v) > 2 and v[2] == "_" and v[1] in "fm" else None
+
+
+def pick(available, avoid, want_gender=None):
+    """Ersatzstimme: nicht in avoid, bevorzugt want_gender, englisch (a*/b*) vor anderen."""
+    pool = [v for v in available if v not in avoid]
+    if not pool:
+        return None
+
+    def rank(v):
+        return (
+            0 if want_gender and gender(v) == want_gender else 1,
+            PREFERRED.index(v) if v in PREFERRED else len(PREFERRED),
+            0 if v[:1] in "ab" else 1,
+            v,
+        )
+
+    return sorted(pool, key=rank)[0]
+
+
+def resolve(requested, available, taken, other=None):
+    """Angeforderte Stimme, sonst Ersatz (anders als taken, moeglichst anderes Geschlecht als other)."""
+    if requested in available and requested not in taken:
+        return requested
+    want = None
+    if other and gender(other):
+        want = "f" if gender(other) == "m" else "m"
+    elif gender(requested or ""):
+        want = gender(requested)
+    v = pick(available, taken, want)
+    if requested not in available:
+        print(f"WARN Stimme {requested!r} fehlt in der voices-Datei -> {v or (sorted(taken)[0] if taken else '?')}", flush=True)
+    elif v:
+        print(f"WARN Stimme {requested!r} ist schon an die andere Figur vergeben -> {v}", flush=True)
+    if v is None:
+        # nur noch bereits benutzte Stimmen uebrig: dieselbe nehmen (Node unterscheidet per ffmpeg)
+        v = requested if requested in available else (sorted(taken)[0] if taken else available[0])
+    return v
 
 
 def main() -> None:
@@ -27,14 +82,42 @@ def main() -> None:
     from kokoro_onnx import Kokoro
 
     kokoro = Kokoro(job["model"], job["voices"])
-    voice = job.get("voice") or "am_michael"
+    try:
+        available = sorted(kokoro.get_voices())
+    except Exception:  # aeltere kokoro-onnx ohne get_voices
+        available = sorted(getattr(kokoro, "voices", {}).keys()) if isinstance(getattr(kokoro, "voices", None), dict) else []
+    print("VOICES " + ",".join(available), flush=True)
+    if not available:
+        print("WARN voices-Datei enthaelt keine Stimmen", flush=True)
+        sys.exit(3)
+    if len(available) == 1:
+        print(f"WARN voices-Datei enthaelt nur eine Stimme ({available[0]}) - beide Figuren klingen gleich", flush=True)
+
+    narrator = resolve(job.get("voice") or "am_michael", available, set())
+    roles = job.get("roles") or {}
+    used = {"narrator": narrator}
+    if roles:
+        # B (Erklaerer, spricht am meisten) zuerst, A muss sich davon unterscheiden
+        b = resolve(roles.get("B") or narrator, available, set())
+        a = resolve(roles.get("A") or narrator, available, {b}, other=b)
+        used.update({"A": a, "B": b, "same": a == b})
+    print("ROLES " + json.dumps(used), flush=True)
+    if job.get("listVoices"):
+        return
+
+    role_list = job.get("roleList") or []
     voice_list = job.get("voiceList") or []
     speed = float(job.get("speed") or 1.0)
     out_dir, prefix = job["outDir"], job.get("prefix", "voice-")
     for i, text in enumerate(job["texts"]):
         if not text.strip():
             continue
-        v = (voice_list[i] if i < len(voice_list) else None) or voice
+        if roles and i < len(role_list) and role_list[i] in ("A", "B"):
+            v = used[role_list[i]]
+        else:
+            v = (voice_list[i] if i < len(voice_list) else None) or narrator
+            if v not in available:
+                v = narrator
         samples, sr = kokoro.create(text, voice=v, speed=speed, lang="en-us")
         # 16-bit PCM: das liest auch Rhubarb Lip Sync (Mundformen im Tisch-Reel)
         sf.write(os.path.join(out_dir, f"{prefix}{i}.wav"), samples, sr, subtype="PCM_16")

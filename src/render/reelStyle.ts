@@ -73,6 +73,12 @@ export const STYLE_JS = `
     g.putImageData(id, 0, 0); return "url(" + cv.toDataURL() + ")";
   });
   const WT = 0.2; // halbe Wischdauer (6 Bilder)
+  // Einstellungen: Folgen von Szenen ohne Wischen dazwischen (data-cont) -> ein durchgehender Push-in
+  const SHOTS = [];
+  sections.forEach((sec, i) => {
+    const a = +sec.dataset.start, z = a + +sec.dataset.dur;
+    if (i > 0 && sec.dataset.cont) { const s = SHOTS[i - 1]; s.z = z; SHOTS.push(s); } else SHOTS.push({ a, z });
+  });
   /** Kamera, Wischen, Aufprall, Koernung, Untertitel. Gibt die sichtbare Szene zurueck. */
   function styleFrame(t, showCaps) {
     const f = Math.round(t * 30);
@@ -81,7 +87,9 @@ export const STYLE_JS = `
       const d = t - at;
       if (d < 0 || d > 0.45) continue;
       const a = k * 28 * Math.exp(-d * 9);
-      sx += Math.sin(d * 95) * a; sy += Math.cos(d * 77) * a * 0.7; rot += Math.sin(d * 60) * k * 0.8 * Math.exp(-d * 9);
+      // ~7 / 5,5 / 4,5 Hz. Vorher 95/77/60 rad/s (15/12/9,5 Hz): bei 30 Bildern/s an der Nyquist-Grenze,
+      // das Bild sprang nur abwechselnd hin und her (Flackern statt Wackeln).
+      sx += Math.sin(d * 44) * a; sy += Math.sin(d * 35) * a * 0.7; rot += Math.sin(d * 28) * k * 0.8 * Math.exp(-d * 9);
       fl = Math.max(fl, k * 0.75 * Math.exp(-d * 10));
     }
     flashEl.style.opacity = String(fl);
@@ -97,7 +105,8 @@ export const STYLE_JS = `
       let dx = 0;
       if (i < sections.length - 1 && lt > dur - WT && !sections[i + 1].dataset.cont) { const p = easeIn((lt - (dur - WT)) / WT); dx = -p * 420; blurPx = p * 40; }
       if (i > 0 && lt < WT && !sec.dataset.cont) { const p = 1 - easeOut(lt / WT); dx = p * 420; blurPx = p * 40; }
-      const push = 1 + 0.035 * clamp(lt / dur);
+      // Push-in ueber die ganze Einstellung (Szenen mit data-cont gehoeren zur vorigen), sonst springt der Zoom
+      const shot = SHOTS[i], push = 1 + 0.035 * clamp((t - shot.a) / Math.max(0.5, shot.z - shot.a));
       stageEl.style.transform = "${STAGE} translate(" + (sx + dx) + "px," + sy + "px) rotate(" + rot + "deg) scale(" + push + ")";
       sec.style.filter = blurPx > 0.5 ? "url(#hb)" : "none";
       sec.querySelectorAll(".burst").forEach((el) => {
@@ -111,10 +120,27 @@ export const STYLE_JS = `
     const chunk = [...cur.chunks].reverse().find((c) => t >= c.from);
     const txt = showCaps && chunk && t < chunk.to + 0.35 ? chunk.text : "";
     if (capEl.textContent !== txt) capEl.textContent = txt;
-    const k = chunk ? clamp((t - chunk.from) / 0.1) : 1;
+    const k = chunk ? clamp((t - chunk.from) / 0.14) : 1;
     capEl.style.transform = "scale(" + (0.82 + 0.18 * easeOutBack(k)) + ")";
     return shown;
   }`;
+
+/**
+ * Video-Kodierung aller Reels (H.264 fuer Instagram): konstant 30 fps, High-Profil, Keyframe alle
+ * 2 s (Instagram-Empfehlung, gleichmaessiges Abspielen/Spulen), BT.709-Farbraum korrekt umgerechnet
+ * und markiert (Chrome-JPEGs sind BT.601 Vollbereich; ohne Umrechnung wirken Farben auf Handys leicht
+ * verschoben). blend = 2: Eingang hat 60 fps, je zwei Bilder werden zu einem gemischt (Bewegungsunschaerfe).
+ */
+export function videoEncodeArgs(fps: number, blend = 1): string[] {
+  const vf = [...(blend > 1 ? [`tmix=frames=${blend}`, `fps=${fps}`] : []), "scale=out_color_matrix=bt709:out_range=tv", "format=yuv420p"].join(",");
+  return [
+    "-vf", vf,
+    "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-profile:v", "high",
+    "-g", String(fps * 2), "-keyint_min", String(fps), "-bf", "2",
+    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+    "-r", String(fps),
+  ];
+}
 
 /**
  * ffmpeg-Tonspur: Eingang 0 = Bilder (Pipe), 1 = sfx.wav, 2 = music.wav,
