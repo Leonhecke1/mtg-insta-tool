@@ -7,7 +7,7 @@ import { createJob, getJob, initJobs, listJobs, updateJob } from "./jobs/jobStor
 import { killAllRenders } from "./render/procs";
 import { GeneratedTexts, Job } from "./types";
 import { ensureJpegs } from "./render/renderer";
-import { buildReel, reelCoverPath, reelScript } from "./render/reel";
+import { buildReel, reelCoverPath, reelHook } from "./render/reel";
 import {
   addItem,
   getItem,
@@ -345,7 +345,7 @@ app.post("/api/queue", async (req, res) => {
         // Animiertes Reel aus dem Deck (eigene Szenen, kein Slide-Zoom)
         const hookIn = typeof body.hook === "string" ? body.hook : undefined;
         const video = await buildReel(result.deck, result.jobDir, { hook: hookIn, onProgress: report });
-        const hook = reelScript(result.deck, hookIn).hook;
+        const hook = reelHook(result.deck, hookIn);
         const cover = reelCoverPath(video);
         mediaFiles = fs.existsSync(cover) ? [video, cover] : [video];
         ig = igCaption(result.deck, { kind: "reel", archidektUrl: job?.input.archidektUrl, creditUser: creditFromText(result.texts.caption.body) });

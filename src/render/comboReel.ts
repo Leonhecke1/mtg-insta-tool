@@ -492,6 +492,8 @@ export async function renderComboVideo(o: {
   resolveAt: number;
   coverAt: number;
   onProgress: (step: string, p?: number) => void;
+  /** Praefix der Fortschrittsmeldungen */
+  label?: string;
 }): Promise<{ video: string; cover: string | null }> {
   if (!ffmpegPath) throw new Error("ffmpeg-static binary not available on this platform");
   const { dir, video, total, voices, onProgress } = o;
@@ -517,7 +519,7 @@ export async function renderComboVideo(o: {
     await page.evaluate("window.assetsReady()");
     const coverFrame = Math.min(frames - 1, Math.round(o.coverAt * FPS));
     for (let f = 0; f < frames; f++) {
-      if (f % 15 === 0) onProgress(`Combo-Reel: Bild ${f + 1} von ${frames}`, 0.1 + 0.85 * (f / frames));
+      if (f % 15 === 0) onProgress(`${o.label ?? "Combo-Reel"}: Bild ${f + 1} von ${frames}`, 0.1 + 0.85 * (f / frames));
       await page.evaluate(`window.renderAt(${(f / FPS).toFixed(4)})`);
       const buf = (await page.screenshot({ type: "jpeg", quality: 90 })) as Buffer;
       if (f === coverFrame) fs.writeFileSync(cover, buf);
@@ -530,7 +532,7 @@ export async function renderComboVideo(o: {
     ff.stdin!.end();
     if (browser) await browser.close();
   }
-  onProgress("Combo-Reel: Video wird kodiert", 0.96);
+  onProgress(`${o.label ?? "Combo-Reel"}: Video wird kodiert`, 0.96);
   await done;
   voices.forEach((v) => v && fs.rmSync(v.file, { force: true }));
   [sfxFile, musicFile].forEach((f) => fs.rmSync(f, { force: true }));
