@@ -218,11 +218,16 @@ export function comboDialogue(c: Combo, win?: ComboWin): TableScript {
   const num = (NUM[n] ?? String(n)).toLowerCase();
   const lines: TableLine[] = [];
 
+  // Ergebnis "Lock" bzw. als Verb ("Draw the game", "Exile your library"): "you get lock" / "you get draw the game" waere falsch
+  const lock = /^lock$/i.test(res);
+  const verb = !infinite && /^(win|draw|lose|exile|prevent|put|mill|deal|destroy|return|create|copy|take|cast|untap|sacrifice|gain)\b/i.test(res);
   const hookSay = /win the game/i.test(res)
     ? `Wait, ${num} cards and you just win?`
     : infinite
       ? `Wait, ${num} cards give you ${lower}?`
-      : `Wait, ${num} cards and you get ${trimClause(lower, 40)}?`;
+      : lock
+        ? `Wait, ${num} cards lock out the whole table?`
+        : `Wait, ${num} cards and you ${verb ? "" : "get "}${trimClause(lower, 40)}?`;
   const m = res.match(/^((?:near-)?infinite)\s+(.*)$/i);
   lines.push({
     who: "A",
@@ -273,7 +278,9 @@ export function comboDialogue(c: Combo, win?: ComboWin): TableScript {
   
   const resSay = infinite
     ? `${cap(lower)}${results[1] && /^infinite/i.test(results[1]) ? `, and ${lcFirst(results[1])}` : ""}.`
-    : `Then you ${/^win/i.test(res) ? lower : `get ${lower}`}.`;
+    : lock
+      ? "Then the whole table is locked."
+      : `Then you ${/^win/i.test(res) || verb ? lower : `get ${lower}`}.`;
   // Konterspiel (counterplay.ts): A fragt nach der Schwachstelle, B zeigt die Zielkarte.
   // Dafuer faellt A's Rueckfrage vor dem Ergebnis weg (Laenge ~35 s), B sagt es direkt.
   const stops = pickCounterplay(c, 2);

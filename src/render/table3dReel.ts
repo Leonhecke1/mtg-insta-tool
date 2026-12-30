@@ -95,7 +95,16 @@ export async function prepareTable3d(s: TableScript, dir: string, onProgress: (s
     throwIfTaskCancelled();
     // Scryfall-/OCR-Fehler duerfen das Reel nicht kippen: Platzhalterkarte (Name auf Karton, cards.js), kein Textmarker
     try {
-      infos.push(await cardInfo({ image: k.image, oracle: k.oracle, name: k.name }, k.abilities));
+      let info = await cardInfo({ image: k.image, oracle: k.oracle, name: k.name }, k.abilities);
+      // Bild kam nicht (Scryfall kurz nicht erreichbar / 429, viele Render gleichzeitig): zweimal nachfassen
+      for (const ms of [1500, 4000]) {
+        if (info.src || !k.image) break;
+        console.warn(`[table3d] Kartenbild ${k.name} nicht geladen, neuer Versuch in ${ms / 1000} s`);
+        await new Promise((r) => setTimeout(r, ms));
+        throwIfTaskCancelled();
+        info = await cardInfo({ image: k.image, oracle: k.oracle, name: k.name }, k.abilities);
+      }
+      infos.push(info);
     } catch (e) {
       if (e instanceof TaskCancelled) throw e;
       console.warn(`[table3d] Kartenbild/OCR fuer ${k.name} fehlgeschlagen, Platzhalter: ${(e as Error).message}`);
