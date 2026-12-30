@@ -44,7 +44,26 @@ export async function startTable3dServer(html: string, cardSrc: string[]): Promi
     }
     send(404, "text/plain", "missing");
   });
-  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
+  await new Promise<void>((resolve, reject) => {
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      srv.off("error", reject);
+      resolve();
+    });
+  });
+  // spaete Socket-Fehler (Browser hart beendet) duerfen den Prozess nicht beenden
+  srv.on("error", (e) => console.warn(`[table3d] Seiten-Server: ${e.message}`));
+  srv.on("clientError", (_e, sock) => sock.destroy());
   const port = (srv.address() as AddressInfo).port;
-  return { url: `http://127.0.0.1:${port}/`, close: () => new Promise<void>((r) => srv.close(() => r())) };
+  let closing: Promise<void> | null = null;
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    // Keep-Alive-Verbindungen des Browsers sofort trennen, sonst wartet srv.close(), bis Chrome sie aufgibt;
+    // mehrfaches close() ist erlaubt
+    close: () =>
+      (closing ??= new Promise<void>((r) => {
+        srv.close(() => r());
+        srv.closeAllConnections();
+      })),
+  };
 }

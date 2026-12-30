@@ -150,6 +150,8 @@ function compactStep(s: string, nick: Map<string, string>, mentioned: Set<string
       return acc + (acc === "" && use.startsWith("the ") ? cap(use) : use) + part;
     });
   }
+  // "using the the Spiritdancer" (Kurzname nach "the"), "was dealt dealt" (Tippfehler bei Spellbook)
+  t = t.replace(/\b(the|a|an|to|of|is|dealt)\s+\1\b/gi, "$1");
   if (t.length > 84) t = trimClause(t, 80);
   // "{C}{C}" klingt vorgelesen wie "colorless colorless" -> "two colorless mana"
   t = t.replace(/(?:\{C\}){2,}/g, (m) => `${(NUM[m.length / 3] ?? String(m.length / 3)).toLowerCase()} colorless mana`);
@@ -218,11 +220,16 @@ export function comboDialogue(c: Combo, win?: ComboWin): TableScript {
   const num = (NUM[n] ?? String(n)).toLowerCase();
   const lines: TableLine[] = [];
 
+  // Ergebnis "Lock" bzw. als Verb ("Draw the game", "Exile your library"): "you get lock" / "you get draw the game" waere falsch
+  const lock = /^lock$/i.test(res);
+  const verb = !infinite && /^(win|draw|lose|exile|prevent|put|mill|deal|destroy|return|create|copy|take|cast|untap|sacrifice|gain)\b/i.test(res);
   const hookSay = /win the game/i.test(res)
     ? `Wait, ${num} cards and you just win?`
     : infinite
       ? `Wait, ${num} cards give you ${lower}?`
-      : `Wait, ${num} cards and you get ${trimClause(lower, 40)}?`;
+      : lock
+        ? `Wait, ${num} cards lock out the whole table?`
+        : `Wait, ${num} cards and you ${verb ? "" : "get "}${trimClause(lower, 40)}?`;
   const m = res.match(/^((?:near-)?infinite)\s+(.*)$/i);
   lines.push({
     who: "A",
@@ -273,7 +280,9 @@ export function comboDialogue(c: Combo, win?: ComboWin): TableScript {
   
   const resSay = infinite
     ? `${cap(lower)}${results[1] && /^infinite/i.test(results[1]) ? `, and ${lcFirst(results[1])}` : ""}.`
-    : `Then you ${/^win/i.test(res) ? lower : `get ${lower}`}.`;
+    : lock
+      ? "Then the whole table is locked."
+      : `Then you ${/^win/i.test(res) || verb ? lower : `get ${lower}`}.`;
   // Konterspiel (counterplay.ts): A fragt nach der Schwachstelle, B zeigt die Zielkarte.
   // Dafuer faellt A's Rueckfrage vor dem Ergebnis weg (Laenge ~35 s), B sagt es direkt.
   const stops = pickCounterplay(c, 2);
@@ -383,7 +392,7 @@ function partnerAbility(card: EnrichedCard): string | null {
     .split("\n")
     .map(stripRem)
     .filter((l) => l.length > 12)
-    .filter((l) => !/^(Partner|Choose a Background|Friends forever|Doctor's companion)\b/i.test(l))
+    .filter((l) => !/^(Partner|Choose a Background|Friends forever|Doctor's companion|This spell can't be countered)\b/i.test(l))
     .filter((l) => !/^[A-Za-z ]+(, [A-Za-z ]+)*$/.test(l) || l.split(" ").length > 4);
   return lines.find((l) => /^(When|Whenever|At the beginning)|:/.test(l)) ?? lines[0] ?? null;
 }
@@ -391,6 +400,8 @@ function partnerAbility(card: EnrichedCard): string | null {
 /** Ein kurzer Satz zur Faehigkeit ("Gilanra: tap it to add green ..."), hoechstens ~95 Zeichen */
 function gistSay(ability: string, c: EnrichedCard): string {
   const nm = shortName(c.name);
+  // Background: `Commander creatures you own have "When this creature enters ..."` -> die verliehene Faehigkeit erklaeren
+  ability = ability.replace(/^Commander creatures you own have "(.+)"\.?$/s, (_, x: string) => x.replace(/\b(this creature|it)\b/i, "your commander"));
   const g = end(abilityGist(stripRem(ability), { name: c.name, shortName: nm }));
   let s = /^It /.test(g) ? `${nm} ${g.slice(3)}` : `${nm}: ${lcFirst(g)}`;
   // Kartentext nennt oft nur den Namensanfang ("Vial Smasher deals ...")
@@ -403,7 +414,10 @@ function gistSay(ability: string, c: EnrichedCard): string {
     const second = end(sentences[1].split(c.name).join("it").split(nm).join("it").replace(/\bthis mana\b/g, "that mana"));
     if (s.length + second.length <= 125) s = `${s} ${second}`;
   }
-  return s.length > 125 ? end(trimClause(s, 92)) : s;
+  if (s.length > 125) s = end(trimClause(s, 92));
+  // nach dem Kuerzen kein einzelnes Anfuehrungszeichen stehen lassen
+  if ((s.match(/"/g) ?? []).length % 2) s = s.replace(/"/g, "");
+  return s;
 }
 
 function deckCard(c: EnrichedCard, abilities: string[]): TableCard {
@@ -426,8 +440,12 @@ export function deckDialogue(deck: Deck): TableScript {
   // Karten: Commander + Partner/Background (beide mit eigener markierter Faehigkeit), dann Schluesselkarten.
   // Der Commander, dessen Text die Engine traegt, kommt zuerst (engineClaim, wie im Detail-Stil).
   const claim = engineClaim(deck);
-  const cmd = deck.commanders.find((c) => c.name === claim.commander) ?? deck.commanders[0];
-  const cmdPara = (claim.line && realParas(cmd).find((p) => stripRem(p).startsWith(stripRem(claim.line!).slice(0, 24)))) || partnerAbility(cmd) || realParas(cmd)[0];
+  // Background nie als Hauptfigur vorstellen, wenn es einen Kreatur-Commander gibt (Satz/Zeile des Claims gelten dann nicht)
+  const isBg = (c: EnrichedCard) => /\bBackground\b/.test(c.typeLine ?? "");
+  let cmd = deck.commanders.find((c) => c.name === claim.commander) ?? deck.commanders[0];
+  if (isBg(cmd)) cmd = deck.commanders.find((c) => !isBg(c)) ?? cmd;
+  const claimOk = cmd.name === claim.commander;
+  const cmdPara = (claimOk && claim.line && realParas(cmd).find((p) => stripRem(p).startsWith(stripRem(claim.line!).slice(0, 24)))) || partnerAbility(cmd) || realParas(cmd)[0];
   cards.push(deckCard(cmd, cmdPara ? [cmdPara] : []));
   const partner = deck.commanders.find((c) => c !== cmd) ?? null;
   const partnerPara = partner ? partnerAbility(partner) : null;
@@ -453,7 +471,8 @@ export function deckDialogue(deck: Deck): TableScript {
   const hook = pick(
     [
       { say: `Wait, how does this deck ${question}?`, big: `HOW DOES IT\n${question.toUpperCase()}?`, price: false },
-      { say: `Hold on. This whole deck is only ${price} euros?`, big: `€${price}\nTHE WHOLE DECK`, price: true },
+      // "only 642 euros?" klingt falsch: Preis-Hook nur fuer guenstige Decks
+      ...(price <= 150 ? [{ say: `Hold on. This whole deck is only ${price} euros?`, big: `€${price}\nTHE WHOLE DECK`, price: true }] : []),
     ],
     seed
   );
@@ -468,7 +487,7 @@ export function deckDialogue(deck: Deck): TableScript {
   // B stellt beide Commander vor; jeder klappt mit seiner Faehigkeit auf, gesprochen wird nur der Kern
   const cmdShort = shortName(cmd.name);
   const names = [cmdShort, ...(partner ? [shortName(partner.name)] : [])];
-  const cmdGist = claim.commanderSay ?? (cmdPara ? gistSay(cmdPara, cmd) : null);
+  const cmdGist = (claimOk ? claim.commanderSay : undefined) ?? (cmdPara ? gistSay(cmdPara, cmd) : null);
   lines.push({ who: "B", say: `Meet ${names.join(" and ")}. ${cmdGist ?? `${cmdShort} runs the show.`}`, pop: 0, gesture: "point" });
   if (partner) {
     const pShort = shortName(partner.name);

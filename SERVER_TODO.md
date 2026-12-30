@@ -322,3 +322,46 @@ Log je Tisch-Reel: `[table] Stimmen: engine=kokoro A=af_heart B=am_michael`.
 - [ ] `npm run tts-check` zeigt jetzt auch `3D-Tisch A (Wren)` / `3D-Tisch B (Arlo)` und die Zeile `3D-Tisch-Reel: zwei Kokoro-Frauenstimmen …`;
   eine Warnung erscheint, wenn der 3D-Tisch eine nicht-weibliche Stimme bekäme.
 - Parallele Render-Browser: `TABLE3D_WORKERS` (Standard: ein Browser je 4 Kerne, höchstens 3). Auf 2–4 vCPU ggf. `TABLE3D_WORKERS=1`.
+
+### 10a. 3D-Tisch-Reel: GL-Variante, Worker-Zahl, Rückfall, Abbrechen
+
+**GL-Variante messen** (SwiftShader gegen Mesa llvmpipe), ohne Stimme und ohne ffmpeg, dauert ~1–2 min:
+```
+cd /opt/mtg-insta-tool
+npx ts-node --transpile-only scripts/bench-table3d.ts --frames 60 --backends swiftshader,angle-gl,egl --workers 1,2,3
+```
+- `swiftshader` = Standard (`--use-gl=angle --use-angle=swiftshader`), läuft überall, auch ohne Mesa.
+- `angle-gl` = ANGLE auf Desktop-GL → unter Linux ohne GPU **Mesa llvmpipe** (`--use-gl=angle --use-angle=gl`).
+- `egl` = Chromes EGL direkt auf Mesa (`--use-gl=egl`). Je nach Chrome-Version nicht (mehr) unterstützt → „nicht verfügbar“, das ist ok.
+- Für llvmpipe muss Mesa installiert sein: `sudo apt install -y libgl1-mesa-dri libegl1 libgles2` (prüfen: `glxinfo -B` bzw. im Bench steht unter `GL:` „llvmpipe“).
+  llvmpipe nutzt mehrere Threads; Anzahl mit `LP_NUM_THREADS=4` in der systemd-Unit/`.env` begrenzen, sonst konkurrieren mehrere Browser um alle Kerne.
+- Die Zeile `GL: …` zeigt, was wirklich lief. Steht dort `SwiftShader`, obwohl `angle-gl` gewählt war, fehlt Mesa (Chrome fällt still zurück).
+- Schnellere Variante übernehmen: `TABLE3D_GL_ARGS="<Schalter aus der letzten Bench-Zeile>"` in die `.env`, Dienst neu starten.
+  Im Log steht danach je Reel `[table3d] combo …: … s Rendern (… ms/Bild)`.
+
+**TABLE3D_WORKERS wählen** (parallele Render-Browser, jeder rendert jedes n-te Bild):
+- CPU: SwiftShader nutzt je Browser ~3–4 Kerne sinnvoll → `Worker ≈ nproc / 4` (mindestens 1). Mehr Worker bringen auf vollen Kernen nichts, nur Speicher.
+- RAM: je Browser mit geladener Szene ~650 MB (gemessen unter Windows/SwiftShader: 648–714 MB, Working Set aller Chrome-Prozesse eines Browsers),
+  dazu Node + ffmpeg + Kokoro ~600 MB. Faustregel: `Worker ≤ (freier RAM in MB − 600) / 650`.
+- Beispiele: 2 vCPU / 2 GB → `TABLE3D_WORKERS=1`; 4 vCPU / 4 GB → `1` (oder `2`, wenn der Bench mit `--workers 1,2` messbar schneller ist);
+  8 vCPU / 8 GB → `2`; 16 vCPU / 16 GB → `3`.
+- Ohne `TABLE3D_WORKERS` wählt der Code selbst: `min(3, nproc/4, (freier RAM − 400 MB)/650 MB)`, mindestens 1.
+- Der Bench mit `--workers 1,2,3` zeigt den echten Durchsatz („ms/Bild effektiv“); die kleinste Worker-Zahl nehmen, ab der es kaum noch schneller wird.
+
+**Sicherheitsnetz:** Scheitert das 3D-Rendern (kein WebGL, Browser stürzt ab, Szene startet nicht), wird automatisch das
+2D-Tisch-Reel gerendert, damit der Queue-Eintrag trotzdem ein Reel bekommt. Im Log steht dann:
+`[table3d] 3D-Render für Combo … fehlgeschlagen -> Rückfall auf 2D-Tisch-Reel. Grund: 3D-Szene startet nicht: THREE.WebGLRenderer: Error creating WebGL context.`
+Taucht die Zeile bei jedem Reel auf: GL-Schalter prüfen (Bench oben) oder Einstellung „Tisch-Reels als“ auf 2D stellen.
+Ein Startfehler der Szene bricht sofort ab (nicht erst nach 60 s). `TABLE3D_FALLBACK=0` schaltet den Rückfall ab (nur zum Testen).
+
+**Abbrechen** (Button in der App) beendet alle Render-Browser (inkl. Kindprozesse) und ffmpeg in unter 1 s; der lokale Seiten-Server wird geschlossen.
+Prüfen nach einem Abbruch: `pgrep -fa chrome-headless-shell; pgrep -fa ffmpeg` darf nichts vom Dienst zeigen.
+Test ohne App: `npx ts-node --transpile-only scripts/test-table3d-robust.ts` (offline, fallback, cancel, cancel-load).
+Kartenbilder/OCR: fällt Scryfall aus, gibt es Platzhalterkarten (Name auf Karton) ohne Textmarker statt eines Fehlers.
+
+**QA-Lauf** mit Stichproben-Bildern und automatischen Prüfungen (Überlappungen, abgeschnittener Text, Karten außerhalb des Bilds, Länge):
+`npx ts-node --transpile-only scripts/test-table3d.ts combo:1580-2034-4871 deck:24596927 [--full]` → Bilder und `report.json` in `out/qa-table3d/`.
+- Referenz Laptop (Ryzen 7 5700X, 16 Threads, Windows, andere Render liefen parallel): SwiftShader 1 Browser 366 ms/Bild effektiv,
+  2 Browser 251, 3 Browser 166 ms/Bild (30-s-Reel ≈ 330 / 226 / 149 s Rendern). Etwa 50 % der Zeit pro Bild ist das Bildschirmfoto (JPEG 1080x1920),
+  nicht WebGL (`renderAt` allein ~130–170 ms). Unter Windows nutzen `angle-gl`/`angle-vulkan` die echte GPU (130 ms/Bild); dieser Vergleich sagt
+  nichts über llvmpipe aus, also auf dem Server selbst messen.
