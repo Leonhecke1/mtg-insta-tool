@@ -212,7 +212,7 @@ export function buildCharacters(scene, ctx) {
     if (k === "head") return headWorld(a);
     if (k === "card") return ctx.cardPos(+a, t);
     if (k === "slot") return ctx.slotPos(+a);
-    return new THREE.Vector3(seats[who].pos.x * 0.6, 2.2, 0.5);
+    return new THREE.Vector3(seats[who].pos.x * 0.6, 1.75, 0.5);
   }
   const gazeSegs = { A: [], B: [] };
   for (const who of ["A", "B"]) {
@@ -427,11 +427,11 @@ export function buildCharacters(scene, ctx) {
   /** Pferdeschwanz: Achse aus Segmenten, Pendel (yaw = seitlich, pitch = vor/zurueck); 4 Straehnen gefaechert */
   const _tailPts = Array.from({ length: 6 }, () => new THREE.Vector3());
   function setTail(T, yaw, pitch) {
-    const lens = [0.1, 0.14, 0.15, 0.15, 0.13];
+    const lens = [0.1, 0.15, 0.17, 0.17, 0.15];
     _tailPts[0].copy(T.tie);
-    let a = -0.35; // Start: nach hinten und etwas nach oben
+    let a = -0.15; // Start: nach hinten und etwas nach oben
     for (let k = 0; k < lens.length; k++) {
-      a += 0.42 + THREE.MathUtils.clamp(pitch, -0.5, 0.5) * 0.18 * (k + 1) * 0.5;
+      a += 0.5 + THREE.MathUtils.clamp(pitch, -0.5, 0.5) * 0.18 * (k + 1) * 0.5;
       const yw = THREE.MathUtils.clamp(yaw, -0.9, 0.9) * 0.22 * (k + 1);
       const d = new THREE.Vector3(Math.sin(yw) * Math.cos(a), -Math.sin(a), -Math.cos(yw) * Math.cos(a));
       _tailPts[k + 1].copy(_tailPts[k]).addScaledVector(d, lens[k]);
@@ -478,7 +478,7 @@ export function buildCharacters(scene, ctx) {
     const vis = mouthAt(who, t);
     const mouth = vis || rest;
     // Blick: nachdenklich nach oben zur Seite
-    const look = [lerp(hp.eye[0], -side * 0.55, m.think * 0.6), lerp(hp.eye[1], -0.75, m.think * 0.6)];
+    const look = [lerp(hp.eye[0], -side * 0.5, m.think * 0.6), lerp(hp.eye[1], -0.4, m.think * 0.5)];
     const blink = blinkAt(who, t);
     return {
       blink: m.joy > 0.5 ? 0 : Math.max(blink, clamp01(m.joy * 2)),
@@ -488,7 +488,7 @@ export function buildCharacters(scene, ctx) {
       smirk: m.smug * 0.85 * (side > 0 ? 1 : -1),
       brow: [bL, bR],
       browIn: [iL, iR],
-      lidTop: 0.04 + 0.3 * m.smug + 0.16 * m.think - 0.28 * m.surprise,
+      lidTop: 0.04 + 0.3 * m.smug + 0.08 * m.think - 0.28 * m.surprise,
       lidFlat: m.smug * 0.8 + m.think * 0.35,
       lidBot: 0.08 + 0.32 * m.happy + 0.12 * m.warm + 0.15 * m.smug,
       joy: m.joy,

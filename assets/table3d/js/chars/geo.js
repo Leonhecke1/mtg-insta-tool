@@ -103,7 +103,7 @@ export function mergeGeos(list) {
  * outward(p): Richtung "weg vom Kopf" fuer die Ausrichtung des flachen Querschnitts.
  */
 export function strandGeo(pts, w, o = {}) {
-  const N = o.n ?? 12, M = o.m ?? 8;
+  const N = o.n ?? 10, M = o.m ?? 6;
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(new Float32Array((N + 1) * M * 3), 3));
   const idx = [];

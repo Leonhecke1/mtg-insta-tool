@@ -12,7 +12,7 @@ export const FACE = {
 /** Kanvas-Koordinaten eines Punkts auf der Kugel (phi um die Hochachse ab +z, theta ab oben) */
 export const faceXY = (dPhi, theta) => [FACE.size * (0.5 + dPhi / FACE.phiLen), (FACE.size * (theta - FACE.thetaStart)) / FACE.thetaLen];
 
-const EYE_Y = 1.64, EYE_DPHI = 0.36, MOUTH_Y = 2.05, BROW_Y = 1.31;
+const EYE_Y = 1.64, EYE_DPHI = 0.36, MOUTH_Y = 2.05, BROW_Y = 1.345;
 export const EYE_POS = { dPhi: EYE_DPHI, theta: EYE_Y };
 
 const INK = "#2a1820";

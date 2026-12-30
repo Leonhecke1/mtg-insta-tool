@@ -16,14 +16,14 @@ export const UPPER = 0.27, FORE = 0.27;
 
 export const LOOK = {
   A: {
-    skin: "#f8d3b4", nose: "#efb594", hair: "#cf5530", iris: "#3f9c5a", irisDark: "#17482a", irisLight: "#a9ecb2", irisGlow: "rgba(200,255,190,.5)",
+    skin: "#f8d3b4", nose: "#efb594", hair: "#a62f17", iris: "#3f9c5a", irisDark: "#17482a", irisLight: "#a9ecb2", irisGlow: "rgba(200,255,190,.5)",
     brow: "#a3401f", blush: "rgba(255,118,108,.55)", freckles: true, smile: 0.55,
-    main: "#3f9a58", dark: "#2a6d40", trim: "#e8b941", shirt: "#f4e7c9", leather: "#8a5632", leatherDark: "#5e3a22",
+    main: "#3f9a58", dark: "#24603a", trim: "#e8b941", shirt: "#f7f0dc", leather: "#8a5632", leatherDark: "#5e3a22",
   },
   B: {
-    skin: "#f1c6a2", nose: "#e2a682", hair: "#4b3f9a", iris: "#3a74d8", irisDark: "#15306e", irisLight: "#a6ccff", irisGlow: "rgba(190,225,255,.5)",
+    skin: "#f1c6a2", nose: "#e2a682", hair: "#2c2a66", iris: "#3a74d8", irisDark: "#15306e", irisLight: "#a6ccff", irisGlow: "rgba(190,225,255,.5)",
     brow: "#2e2668", blush: "rgba(244,112,118,.45)", freckles: false, smile: 0.45,
-    main: "#3b6fd2", dark: "#284a9e", trim: "#e2b13c", silver: "#e4ebf6", collar: "#5d8fe6", hat: "#2d3383",
+    main: "#3b6fd2", dark: "#284a9e", trim: "#e2b13c", silver: "#e4ebf6", collar: "#5d8fe6", hat: "#34409a", band: "#b07418",
   },
 };
 
@@ -37,7 +37,7 @@ const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
 /** Haarkappe auf der Kopfform; der untere Rand reicht je Richtung anders tief (Stirn frei, Nacken bedeckt) */
 function hairCapGeo(k, front, side, back) {
-  const g = new THREE.SphereGeometry(1, 40, 24);
+  const g = new THREE.SphereGeometry(1, 32, 20);
   const p = g.attributes.position;
   const v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
@@ -83,10 +83,10 @@ function hpath(az0, th0, az1, th1, o = {}) {
 
 function buildHead(who, L, parts) {
   const head = new THREE.Group();
-  const skull = charMesh(headGeo(1, 44, 30, 0, Math.PI * 2, 0, Math.PI), L.skin, { ramp: "soft", rimK: 0.26, ow: 0.012 });
+  const skull = charMesh(headGeo(1, 36, 24, 0, Math.PI * 2, 0, Math.PI), L.skin, { ramp: "soft", rimK: 0.26, ow: 0.012 });
   head.add(skull);
   const face = makeFace(L);
-  const faceGeo = headGeo(1.004, 48, 32, Math.PI / 2 - FACE.phiLen / 2, FACE.phiLen, FACE.thetaStart, FACE.thetaLen);
+  const faceGeo = headGeo(1.004, 40, 26, Math.PI / 2 - FACE.phiLen / 2, FACE.phiLen, FACE.thetaStart, FACE.thetaLen);
   const faceMesh = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ map: face.tex, transparent: true, depthWrite: false, color: new THREE.Color(0.97, 0.95, 0.95), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
   faceMesh.renderOrder = 2;
   head.add(faceMesh);
@@ -104,12 +104,12 @@ function buildHead(who, L, parts) {
     head.add(ear);
   }
 
-  const hairO = { sheen: 0.9, rimK: 0.3, ow: 0.009 };
+  const hairO = { sheen: 0.6, rimK: 0.26, ow: 0.009 };
   const strands = [];
   if (who === "A") {
-    head.add(charMesh(hairCapGeo(1.055, 1.0, 1.8, 2.3), L.hair, { ...hairO, ow: 0.011 }));
+    head.add(charMesh(hairCapGeo(1.055, 1.0, 2.2, 2.75), L.hair, { ...hairO, ow: 0.011 }));
     // seitlich gekaemmter Pony (Scheitel links, Richtung rechts)
-    [[0.45, 0.18, -0.82, 1.12, 0.075, 0.03], [0.42, 0.22, -0.5, 1.22, 0.08, 0.015], [0.4, 0.26, -0.18, 1.25, 0.08, 0.012], [0.45, 0.28, 0.14, 1.22, 0.075, 0.012], [0.55, 0.3, 0.45, 1.16, 0.07, 0.015], [0.68, 0.34, 0.76, 1.08, 0.065, 0.02]].forEach(([a0, t0, a1, t1, w, lift]) =>
+    [[0.45, 0.18, -0.8, 1.04, 0.075, 0.03], [0.42, 0.22, -0.5, 1.16, 0.08, 0.015], [0.4, 0.26, -0.18, 1.19, 0.08, 0.012], [0.45, 0.28, 0.14, 1.17, 0.075, 0.012], [0.55, 0.3, 0.45, 1.16, 0.07, 0.015], [0.68, 0.34, 0.76, 1.08, 0.065, 0.02]].forEach(([a0, t0, a1, t1, w, lift]) =>
       strands.push(strandGeo(hpath(a0, t0, a1, t1, { lift, tipLen: 0.045 }), w))
     );
     // Strähnen vor den Ohren, die das Gesicht rahmen
@@ -120,13 +120,13 @@ function buildHead(who, L, parts) {
     // nach hinten zum Zopfgummi gekaemmt: vom Oberkopf und vom Nacken
     for (const sx of [-1, 1]) {
       for (const a of [0.55, 1.15]) strands.push(strandGeo(hpath(sx * a, 0.32, sx * (Math.PI - 0.22), 0.82, { k1: 1.075 }), 0.1, { root: 0.8 }));
-      for (const a of [1.75, 2.25, 2.7]) strands.push(strandGeo(hpath(sx * a, 1.95, sx * (Math.PI - 0.16), 0.95, { k1: 1.07 }), 0.095, { root: 0.85, tip: 0.6 }));
+      for (const a of [1.75, 2.25, 2.7]) strands.push(strandGeo(hpath(sx * a, 2.25, sx * (Math.PI - 0.16), 0.95, { k1: 1.07 }), 0.095, { root: 0.85, tip: 0.6 }));
     }
-    strands.push(strandGeo(hpath(Math.PI, 2.05, Math.PI, 1.0, { k1: 1.07 }), 0.095, { root: 0.85, tip: 0.6 }));
+    strands.push(strandGeo(hpath(Math.PI, 2.35, Math.PI, 1.0, { k1: 1.07 }), 0.095, { root: 0.85, tip: 0.6 }));
     head.add(charMesh(mergeGeos(strands), L.hair, hairO));
     // Pferdeschwanz (bewegt): 4 Straehnen in einem Puffer
     const tie = headPtAt(Math.PI, 0.74, 1.1);
-    const tail = [0, 1, 2, 3].map((k) => strandGeo([tie, tie.clone().add(V3(0, 0, -0.1)), tie.clone().add(V3(0, -0.2, -0.2)), tie.clone().add(V3(0, -0.4, -0.2))], [0.085, 0.075, 0.07, 0.06][k], { n: 14, root: 0.9, tip: 0.8, flat: 0.6 }));
+    const tail = [0, 1, 2, 3].map((k) => strandGeo([tie, tie.clone().add(V3(0, 0, -0.1)), tie.clone().add(V3(0, -0.2, -0.2)), tie.clone().add(V3(0, -0.4, -0.2))], [0.085, 0.075, 0.07, 0.06][k], { n: 12, m: 7, root: 0.9, tip: 0.8, flat: 0.6 }));
     const tailGeo = mergeGeos(tail);
     const tailMesh = charMesh(tailGeo, L.hair, { ...hairO, dynamic: true });
     head.add(tailMesh);
@@ -151,7 +151,7 @@ function buildHead(who, L, parts) {
   } else {
     head.add(charMesh(hairCapGeo(1.055, 1.0, 1.72, 2.25), L.hair, { ...hairO, ow: 0.011 }));
     // stumpfer Pony
-    [-0.8, -0.53, -0.27, 0, 0.27, 0.53, 0.8].forEach((az, k) => strands.push(strandGeo(hpath(az * 0.35, 0.3, az, 1.15 + 0.045 * (k % 2), { k1: 1.08 }), 0.068, { tip: 0.7 })));
+    [-0.8, -0.53, -0.27, 0, 0.27, 0.53, 0.8].forEach((az, k) => strands.push(strandGeo(hpath(az * 0.35, 0.3, az, 1.09 + 0.04 * (k % 2), { k1: 1.08 }), 0.068, { tip: 0.7 })));
     head.add(charMesh(mergeGeos(strands), L.hair, hairO));
     // Bob: kinnlang, Spitzen nach innen; eigene Gruppe (schwingt leicht nach)
     const bobS = [];
@@ -225,9 +225,9 @@ function buildHat(head, L, parts) {
   parts.hatCone = cone;
   // Hutband + Stern
   const band = new THREE.LatheGeometry([V3(0.392, 0.015, 0), V3(0.41, 0.02, 0), V3(0.39, 0.1, 0), V3(0.372, 0.105, 0), V3(0.392, 0.015, 0)].map((p) => new THREE.Vector2(p.x, p.y)), 48);
-  hat.add(charMesh(band, L.trim, { ow: 0.006, cast: false }));
+  hat.add(charMesh(band, L.band, { ow: 0.006, cast: false, rimK: 0.15 }));
   const star = charMesh(starGeo(0.065, 0.014), L.trim, { ow: 0.006, cast: false, emissive: "#3a2600" });
-  star.position.set(0, 0.07, 0.405);
+  star.position.set(0, 0.065, 0.418);
   star.rotation.x = -0.12;
   hat.add(star);
   parts.hat = hat;
@@ -331,17 +331,17 @@ export function buildBody(who) {
   const fold = who === "A" ? 0.018 : 0.03;
 
   // Rumpf mit Falten unterhalb der Brust
-  const torso = charMesh(paramGeo(48, 30, (u, v, out) => torsoPt(u * Math.PI * 2, lerp(0.6, -0.55, v), 1, out, fold), { wrapU: true }), main, { ow: 0.012, receive: true });
+  const torso = charMesh(paramGeo(36, 22, (u, v, out) => torsoPt(u * Math.PI * 2, lerp(0.6, -0.55, v), 1, out, fold), { wrapU: true }), main, { ow: 0.012, receive: true });
   hips.add(torso);
   parts.torso = torso;
 
   if (who === "A") {
     // V-Ausschnitt mit cremefarbenem Hemd und goldenem Saum
-    const vA = (y) => 0.05 + 0.5 * smooth01((y - 0.27) / 0.3);
-    hips.add(charMesh(paramGeo(12, 8, (u, v, out) => { const y = lerp(0.6, 0.27, v); torsoPt(lerp(-vA(y), vA(y), u), y, 1.006, out); }), L.shirt, { outline: false, cast: false }));
+    const vA = (y) => 0.04 + 0.3 * smooth01((y - 0.37) / 0.21);
+    hips.add(charMesh(paramGeo(12, 8, (u, v, out) => { const y = lerp(0.6, 0.37, v); torsoPt(lerp(-vA(y), vA(y), u), y, 1.006, out); }), L.shirt, { outline: false, cast: false }));
     const vPts = [];
-    for (let k = 0; k <= 8; k++) { const y = lerp(0.56, 0.27, k / 8); vPts.push(torsoPt(-vA(y), y, 1.02)); }
-    for (let k = 8; k >= 0; k--) { const y = lerp(0.56, 0.27, k / 8); vPts.push(torsoPt(vA(y), y, 1.02)); }
+    for (let k = 0; k <= 8; k++) { const y = lerp(0.565, 0.37, k / 8); vPts.push(torsoPt(-vA(y), y, 1.02)); }
+    for (let k = 8; k >= 0; k--) { const y = lerp(0.565, 0.37, k / 8); vPts.push(torsoPt(vA(y), y, 1.02)); }
     vPts.splice(9, 1);
     hips.add(charMesh(tubeGeo(vPts, 0.014, { n: 40, m: 6 }), trim, { ow: 0.005, cast: false }));
     // Guertel + Schnalle
@@ -483,12 +483,12 @@ export function buildBody(who) {
     let fore;
     if (who === "B") {
       // Glockenaermel: aussen Robe, innen dunkel, Silbersaum
-      const g = sleeveGeo(FORE + 0.02, 0.078, 0.15, 0.06, false);
+      const g = sleeveGeo(FORE + 0.02, 0.078, 0.125, 0.05, false);
       fore = charMesh(g, main, { ow: 0.009 });
       const inner = new THREE.Mesh(g, charMat(L.dark, { side: THREE.BackSide, rimK: 0 }));
       inner.scale.set(0.985, 1, 0.985);
       fore.add(inner);
-      const cuff = charMesh(new THREE.TorusGeometry(0.15, 0.014, 6, 24), L.silver, { ow: 0.004, cast: false });
+      const cuff = charMesh(new THREE.TorusGeometry(0.125, 0.012, 6, 24), L.silver, { ow: 0.004, cast: false });
       cuff.rotation.x = Math.PI / 2;
       cuff.position.y = (FORE + 0.02) / 2;
       fore.add(cuff);
