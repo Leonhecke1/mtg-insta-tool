@@ -2,8 +2,25 @@
 // Lokal ausfuehren (der Server wird von Spellbook mit 403 geblockt):
 //   node scripts/update-combo-seed.js
 // danach committen und pushen.
+//
+// Gespeichert wird dasselbe Format wie die API (nur die Felder, die spellbook.ts nutzt):
+//  - uses[]:     Karte + Zone ("B" Spielfeld, "H" Hand, "G" Friedhof, "L" Bibliothek,
+//                "E" Exil, "C" Kommandozone), Zustaende ("tapped", "exiled by ..."),
+//                Menge, mustBeCommander
+//  - requires[]: frei waehlbare Zusatzkarten ("Permanent Castable for {C}") mit
+//                Menge, Zone und Zustand. Zaehlen als eigenes Combo-Teil!
+//  - easyPrerequisites / notablePrerequisites / manaNeeded
 const fs = require("fs");
 const path = require("path");
+
+const STATE_KEYS = ["battlefieldCardState", "exileCardState", "graveyardCardState", "libraryCardState"];
+/** Zone und Zustand einer Karte/Vorlage, leere Felder weglassen */
+function placement(x) {
+  const out = { quantity: x.quantity || 1, zoneLocations: x.zoneLocations || [] };
+  for (const k of STATE_KEYS) if (x[k]) out[k] = x[k];
+  if (x.mustBeCommander) out.mustBeCommander = true;
+  return out;
+}
 
 (async () => {
   const q = "cards<=3 legal:commander price<=40";
@@ -21,11 +38,18 @@ const path = require("path");
       seen.add(key);
       out.push({
         id: v.id,
-        uses: names.map((n) => ({ card: { name: n } })),
+        uses: (v.uses || []).filter((u) => u.card && u.card.name).map((u) => ({ card: { name: u.card.name }, ...placement(u) })),
+        requires: (v.requires || [])
+          .filter((t) => t.template && t.template.name)
+          .map((t) => ({
+            template: { name: t.template.name, ...(t.template.scryfallQuery ? { scryfallQuery: t.template.scryfallQuery } : {}) },
+            ...placement(t),
+          })),
         produces: (v.produces || []).slice(0, 4).map((p) => ({ feature: { name: p.feature && p.feature.name } })),
         description: v.description,
         easyPrerequisites: v.easyPrerequisites || "",
         notablePrerequisites: v.notablePrerequisites || "",
+        manaNeeded: v.manaNeeded || "",
         prices: { cardmarket: v.prices && v.prices.cardmarket },
         bracketTag: v.bracketTag,
         identity: v.identity,

@@ -4,7 +4,7 @@ import * as path from "path";
 import puppeteer, { Browser } from "puppeteer";
 import { config } from "../config";
 import { spawnFfmpeg } from "./procs";
-import { Combo } from "../combos/spellbook";
+import { Combo, comboCountLabel, comboPieceCount, comboPlacementText, comboRequirementLines, comboRequirementText } from "../combos/spellbook";
 import { escapeHtml } from "./components";
 import { FONT_STACK, MANA_CIRCLE_COLORS } from "./theme";
 import { ColorCode } from "../types";
@@ -22,7 +22,10 @@ const ffmpegPath: string | null = require("ffmpeg-static");
  * oben ("HOW IT WORKS"), der entscheidende Kartentext hervorgehoben und grosse
  * gelbe Untertitel Wort fuer Wort in der Bildmitte. Daten von Commander Spellbook.
  *
- *   Hook -> je Karte "PIECE i/n" -> THE LOOP (Schritte + Zaehler) -> RESULT -> Preis -> Frage
+ *   Hook -> je Karte "PIECE i/n" -> YOU ALSO NEED (Zusatzkarte/Voraussetzungen, falls vorhanden)
+ *        -> THE LOOP (Schritte + Zaehler) -> RESULT -> Preis -> Frage
+ *
+ * Kartenzahl immer ehrlich: benannte Karten + frei waehlbare Zusatzkarten (comboPieceCount).
  *
  * Schnitt und Look nach dem /stick-figure-Skill aus
  * github.com/artemnovitckii/claude-animation-skills (MIT): Wischuebergaenge mit
@@ -36,7 +39,7 @@ const H = 1920;
 const FPS = 30;
 const FONT = FONT_STACK.replace(/"/g, "'");
 
-type Kind = "hook" | "piece" | "step" | "result" | "price" | "cta";
+type Kind = "hook" | "piece" | "need" | "step" | "result" | "price" | "cta";
 interface Beat {
   kind: Kind;
   base: number;
@@ -44,6 +47,7 @@ interface Beat {
   card?: number; // Index der gezeigten Karte (piece/step)
   step?: number; // Index bei "step"
   text?: string; // Bildtext (kurz)
+  lines?: string[]; // Bildtext-Zeilen bei "need"
 }
 
 /** Text auf hoechstens max Zeichen kuerzen, bevorzugt an Satzzeichen */
@@ -90,6 +94,7 @@ function soundCues(beats: TimedBeat[], ncards: number): { cues: Cue[]; impacts: 
         impacts.push([b.start + 0.05 + LAND, 0.25]);
         break;
       case "step":
+      case "need":
         cues.push({ at: b.start + 0.05 + LAND, kind: "pop", gain: 0.6 });
         break;
       case "result": {
@@ -153,20 +158,62 @@ function spokenStep(s: string): string {
   return dot > 30 ? t.slice(0, dot) : t;
 }
 
+const ORD = ["first", "second", "third", "fourth", "fifth", "sixth"];
+
+/** Vorlage zum Vorlesen: "any Persist Creature on the battlefield" -> "any persist creature on the battlefield" */
+const spokenTemplate = (s: string) => s.replace(/(\{[^}]+\})|([^{]+)/g, (_m, sym, txt) => sym ?? txt.toLowerCase());
+
+/** Spellbook-Voraussetzung als Satz: "You control another Zombie" -> "Just make sure you control another Zombie." */
+function spokenPrereq(p: string): string {
+  const t = p.trim().replace(/\.$/, "");
+  const clause = /^(You|Your|An?|The|There|Other|Each|All|It|They|This)\b/.test(t) ? lcFirst(t) : t;
+  return `Just make sure ${clause}.`;
+}
+
+/**
+ * Szene "YOU ALSO NEED": frei waehlbare Zusatzkarten, besondere Ausgangslagen und
+ * Spellbook-Voraussetzungen. null, wenn die Combo nichts weiter braucht.
+ */
+function needBeat(c: Combo): Beat | null {
+  const lines = comboRequirementLines(c, { max: 4 }).map((l) => trimClause(l, 80));
+  if (!lines.length) return null;
+  const { cards: named, flexible } = comboPieceCount(c);
+  const req = (c.requires ?? []).map((r) => spokenTemplate(comboRequirementText(r)));
+  const said: string[] = [];
+  if (flexible === 1) said.push(`The ${ORD[named] ?? "last"} piece is your pick: ${req[0]}.`);
+  else if (flexible > 1) said.push(`The last ${NUM[flexible]?.toLowerCase() ?? flexible} pieces are your pick: ${req.join(", plus ")}.`);
+  // Karten, die nicht einfach auf dem Feld oder auf der Hand anfangen
+  for (const card of c.cards) {
+    const p = comboPlacementText(card);
+    if (!p || (!card.state && !card.mustBeCommander && /^(on the battlefield|in hand)$/.test(p))) continue;
+    said.push(/^as your commander/.test(p) ? `${card.shortName} has to be your commander.` : `${card.shortName} needs to be ${p}.`);
+  }
+  // Spellbook-Voraussetzungen: nur kurze, sonst wird es ein Vortrag (stehen trotzdem im Bild)
+  for (const p of c.prerequisites ?? []) if (p.length <= 90 && said.length < 3) said.push(spokenPrereq(p));
+  return { kind: "need", base: 3, say: (said.length ? said : [`You also need ${lcFirst(lines[0])}.`]).slice(0, 3).join(" "), lines };
+}
+
 export function comboScript(c: Combo): { beats: Beat[]; hookScreen: string } {
   const n = c.cards.length;
+  // ehrlich zaehlen: benannte Karten + frei waehlbare Zusatzkarten
+  const { flexible, total } = comboPieceCount(c);
   const res = resultShort(c).replace(/…$/, "");
   const infinite = /^infinite/i.test(res);
   const lower = res.charAt(0).toLowerCase() + res.slice(1);
   const shorten = (s: string) => c.cards.reduce((t, card) => t.split(card.name).join(card.shortName), s);
+  const count = flexible
+    ? `${NUM[total] ?? total} cards, ${flexible === 1 ? "one" : (NUM[flexible] ?? flexible).toString().toLowerCase()} of them your pick,`
+    : `${NUM[n] ?? n} cards`;
 
   const beats: Beat[] = [
     {
       kind: "hook",
       base: 2.6,
       say: infinite
-        ? `${NUM[n] ?? n} cards, and you get ${lower}. Let me show you how that works.`
-        : `${NUM[n] ?? n} cards that ${trimClause(lower, 70)}. Let me show you how.`,
+        ? `${count}${flexible ? "" : ","} and you get ${lower}. Let me show you how that works.`
+        : flexible
+          ? `${count} and you ${startsWithVerb(lower) ? trimClause(lower, 70) : `get ${trimClause(lower, 70)}`}. Let me show you how.`
+          : `${count} that ${trimClause(lower, 70)}. Let me show you how.`,
     },
   ];
   // Jede Karte: die entscheidende Faehigkeit, als Teil einer Erzaehlung ("First up, X, which ...").
@@ -208,6 +255,9 @@ export function comboScript(c: Combo): { beats: Beat[]; hookScreen: string } {
       text: abilities.join("\n"),
     });
   });
+  // Zusatzkarte(n) und Voraussetzungen, bevor der Loop erklaert wird
+  const need = needBeat(c);
+  if (need) beats.push(need);
   // Der Loop: ein Schritt pro Szene (max. 3), "Repeat" wird zum Unendlich-Moment
   const steps = c.steps.slice(0, 5).filter((s) => !/^repeat\.?$/i.test(s.trim())).slice(0, 3);
   steps.forEach((s, i) => {
@@ -229,22 +279,28 @@ export function comboScript(c: Combo): { beats: Beat[]; hookScreen: string } {
       const repeat = c.steps.some((s) => /^repeat/i.test(s.trim()));
       const r = lower.length > 90 ? trimClause(lower, 90) : lower;
       // Ergebnis als Befehl ("put all lands ...") vs. als Ding ("infinite mana")
-      const res = startsWithVerb(r)
+      // Voraussetzungen stehen jetzt in der eigenen Szene "YOU ALSO NEED"
+      return startsWithVerb(r)
         ? `${repeat ? "Now just keep repeating that, and it lets you" : "And that lets you"} ${r}.`
         : `${repeat ? "Now just keep repeating that, and you end up with" : "And that leaves you with"} ${r}.`;
-      const p = c.prerequisites[0];
-      const need = p && p.length <= 60 ? (/^you\b/i.test(p) ? ` Just make sure ${lcFirst(trimClause(p, 70))}.` : ` All you need is ${lcFirst(trimClause(p, 70))}.`) : "";
-      return res + need;
     })(),
   });
   if (c.priceEur != null) {
-    beats.push({ kind: "price", base: 2.2, say: `And the best part? The whole combo costs about ${c.priceEur < 1 ? `${Math.round(c.priceEur * 100)} cents` : `${Math.round(c.priceEur)} euros`}.` });
+    const amount = c.priceEur < 1 ? `${Math.round(c.priceEur * 100)} cents` : `${Math.round(c.priceEur)} euros`;
+    // Spellbook-Preis gilt nur fuer die benannten Karten, nicht fuer die frei waehlbare
+    beats.push({
+      kind: "price",
+      base: 2.2,
+      say: flexible
+        ? `And the best part? The named cards cost about ${amount}, plus whatever you pick for the last piece.`
+        : `And the best part? The whole combo costs about ${amount}.`,
+    });
   }
   beats.push({ kind: "cta", base: 2.6, say: "So, would you play this one? Tell me in the comments." });
 
   // Bild-Hook: max. ~6 Woerter
   const words = res.split(/\s+/);
-  const hookScreen = infinite ? `${n} cards. ${words.slice(0, 4).join(" ")}` : `${n} cards. ${words.slice(0, 4).join(" ")}…`;
+  const hookScreen = `${total} cards. ${words.slice(0, 4).join(" ")}${infinite ? "" : "…"}`;
   return { beats, hookScreen };
 }
 
@@ -267,8 +323,16 @@ function sceneHtml(b: TimedBeat, c: Combo, hookScreen: string): string {
     case "piece": {
       const k = c.cards[b.card!];
       return `<section ${attrs}>
-        <div class="chip anim" data-d="0" data-y="-30">HOW IT WORKS · ${b.card! + 1}/${c.cards.length}</div>
+        <div class="chip anim" data-d="0" data-y="-30">HOW IT WORKS · ${b.card! + 1}/${comboPieceCount(c).total}</div>
         <div class="center anim" data-d="0.05" data-s="0.9" data-y="60">${card(k.image, "hero")}</div>
+      </section>`;
+    }
+    case "need": {
+      const { cards: named, flexible, total } = comboPieceCount(c);
+      const chip = flexible ? `HOW IT WORKS · ${named + 1}${flexible > 1 ? `-${total}` : ""}/${total} · YOUR PICK` : "YOU ALSO NEED";
+      return `<section ${attrs}>
+        <div class="chip anim" data-d="0" data-y="-30">${escapeHtml(chip)}</div>
+        <div class="need">${(b.lines ?? []).map((l, i) => `<div class="anim${i < (c.requires ?? []).length ? " pick" : ""}" data-d="${0.1 + i * 0.15}" data-y="40">${escapeHtml(l)}</div>`).join("")}</div>
       </section>`;
     }
     case "step": {
@@ -294,7 +358,10 @@ function sceneHtml(b: TimedBeat, c: Combo, hookScreen: string): string {
       return `<section ${attrs}>
         <div class="chip anim" data-d="0" data-y="-30">THE WHOLE COMBO</div>
         <div class="price anim" data-d="0.05" data-s="0.7">€<span data-count="${Math.round((c.priceEur ?? 0) * 100)}" data-cents="1">0</span></div>
-        <div class="sub anim" data-d="0.4" data-y="30">${c.cards.length} cards · Cardmarket</div>
+        <div class="sub anim" data-d="0.4" data-y="30">${(() => {
+          const { cards: named, flexible } = comboPieceCount(c);
+          return flexible ? `${named} named cards (+${flexible} of your choice) · Cardmarket` : `${named} cards · Cardmarket`;
+        })()}</div>
       </section>`;
     case "cta":
       return `<section ${attrs}>
@@ -338,6 +405,10 @@ function pageHtml(c: Combo, beats: TimedBeat[], total: number, hookScreen: strin
   .res div:first-child { color: ${accent}; font-size: 80px; }
   .price { position: absolute; left: 0; right: 0; top: 520px; text-align: center; font-size: 230px; font-weight: 900; color: ${accent}; font-variant-numeric: tabular-nums; text-shadow: 0 10px 60px rgba(0,0,0,.6); }
   .sub { position: absolute; left: 0; right: 0; top: 820px; text-align: center; font-size: 42px; font-weight: 600; color: rgba(255,255,255,.85); }
+  .need { position: absolute; left: 80px; right: 80px; top: 330px; display: grid; gap: 34px; }
+  .need div { font-size: 56px; line-height: 1.15; font-weight: 800; text-align: center; text-shadow: 0 8px 40px rgba(0,0,0,.7);
+              padding: 26px 34px; border-radius: 28px; background: rgba(0,0,0,.45); border: 3px solid rgba(255,255,255,.18); }
+  .need div.pick { color: #1F1D18; background: ${accent}; border-color: ${accent}; font-weight: 900; }
   .pill { position: absolute; left: 0; right: 0; top: 1060px; margin: 0 auto; width: fit-content; font-size: 50px; font-weight: 900; color: #1F1D18; background: ${accent}; padding: 20px 40px; border-radius: 999px; }
 </style></head><body>
   <div id="bg"></div><div id="shade"></div>
@@ -462,11 +533,21 @@ const tag = (s: string) => "#" + s.toLowerCase().normalize("NFD").replace(/[^a-z
 /** Caption nach /ig-caption + /ig-human; Spellbook-Link kommt in den ersten Kommentar */
 export function comboCaption(c: Combo): { caption: string; firstComment: string; keywords: string[] } {
   const names = c.cards.map((x) => x.shortName);
+  const { flexible } = comboPieceCount(c);
+  // frei waehlbare Zusatzkarten gehoeren mit in die Formel, sonst stimmt die Kartenzahl nicht
+  // nur die Vorlage ("any Persist Creature"), Zone/Zustand stehen unter "What you need"
+  const picks = (c.requires ?? []).map((r) => (r.quantity > 1 ? `${r.quantity}× ${r.template}` : `any ${r.template}`));
+  const need = comboRequirementLines(c);
   const lines = [
-    `${names.join(" + ")} = ${c.results[0] ?? "a combo"}.`,
+    `${[...names, ...picks].join(" + ")} = ${c.results[0] ?? "a combo"}.`,
+    `${comboCountLabel(c).replace(/^./, (x) => x.toUpperCase())}.`,
     c.steps.slice(0, 3).map((s) => c.cards.reduce((t, x) => t.split(x.name).join(x.shortName), s)).join(" "),
-    c.prerequisites[0] ? `You need: ${c.prerequisites[0]}` : "",
-    c.priceEur != null ? `The whole combo is about €${c.priceEur.toFixed(2)} on Cardmarket.` : "",
+    need.length ? `What you need: ${need.join("; ")}.` : "",
+    c.priceEur != null
+      ? flexible
+        ? `The named cards are about €${c.priceEur.toFixed(2)} on Cardmarket, plus your pick.`
+        : `The whole combo is about €${c.priceEur.toFixed(2)} on Cardmarket.`
+      : "",
     "Would you run this? Tell me in the comments.",
     ["#edh", "#mtgcombo", "#mtgcommander", tag(names[0] ?? "")].filter((x) => x.length > 1).join(" "),
   ];
