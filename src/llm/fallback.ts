@@ -29,6 +29,15 @@ interface Archetype {
 
 const ARCHETYPES: Archetype[] = [
   {
+    // Commander, die den Manawert eines Zaubers auszahlen (Vial Smasher, Gilanra, Zhulodok):
+    // ohne diesen Archetyp landeten solche Decks wegen ein paar Graveyard-Karten bei "graveyard"
+    id: "bigspells", label: "big spells", hashtag: "#bigspells",
+    test: /equal to (?:that spell's|its|the spell's|that card's) mana value|mana value (?:5|6|7) or greater|\bcascade\b/i,
+    engine: "casts huge spells and gets paid off for their mana value",
+    finish: "one or two huge spells swing the game in a single turn",
+    flavors: ["Go big or go home.", "The bigger the spell, the louder the table."],
+  },
+  {
     id: "tokens", label: "go-wide tokens", hashtag: "#tokens",
     test: /create[^.]*token/i,
     engine: "turns every spell into more bodies on the board",
@@ -116,6 +125,7 @@ const ARCHETYPES: Archetype[] = [
 
 /** Kurzer Siegschritt fuer die Gameplan-Slide (3. Schritt) */
 const STEP_BY_ID: Record<string, string> = {
+  bigspells: "Cast the huge spells",
   tokens: "Pump the army",
   counters: "Swing with giants",
   graveyard: "Recur the threats",
@@ -361,6 +371,10 @@ export interface DeckAnalysis {
   keyCards: EnrichedCard[];
   /** Warum die Karte zur Engine gehoert, je Kartenname (Verbphrase ohne Namen) */
   engineWhy: Record<string, string>;
+  /** Mechanik je Engine-Karte ("tokens", "mv", "mv-cheat", "tribal-lord", "deck-graveyard" ...) */
+  engineMech: Record<string, string>;
+  /** Absatz im Oracle-Text, der die Karte zur Engine macht (fuer Markierungen im Reel) */
+  engineLine: Record<string, string>;
   stats: Stats;
   priceEur: number;
   cardCount: number;
@@ -409,6 +423,8 @@ export function analyzeDeck(deck: Deck): DeckAnalysis {
     abilities: deck.commanders[0] ? commanderAbilities(deck.commanders[0]) : [],
     keyCards: engine.map((p) => p.card),
     engineWhy: Object.fromEntries(engine.map((p) => [p.card.name, p.why])),
+    engineMech: Object.fromEntries(engine.map((p) => [p.card.name, p.mechanic])),
+    engineLine: Object.fromEntries(engine.flatMap((p) => (p.line ? [[p.card.name, p.line]] : []))),
     stats: st,
     priceEur: deck.totalPriceEur,
     cardCount: deck.cardCount,
@@ -427,6 +443,187 @@ export function analyzeDeck(deck: Deck): DeckAnalysis {
     },
     priciest: top ? { name: top.name, priceEur: top.priceEur ?? 0, image: top.imageNormal } : null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Engine-Aussage fuer den Reel-Hook
+// ---------------------------------------------------------------------------
+
+/**
+ * Was das Deck TUT, als eine kurze Aussage (5-8 Woerter) fuer den Hook, dazu ein
+ * Satz zur Commander-Faehigkeit und eine Sieg-Zeile fuers Ende.
+ *
+ * Grundsatz: die Aussage muss zur Engine des COMMANDERS passen. Frueher kam der
+ * Hook aus dem Archetyp, der in der Deckliste am haeufigsten vorkam; so wurde
+ * Vial Smasher (Schaden = Manawert grosser Zauber) wegen ein paar Karten mit
+ * "graveyard" zum Friedhofsdeck und der Hook widersprach dem Reel.
+ * Reihenfolge: bekannte Commander-Muster -> Archetyp, den der Commander-Text
+ * selbst traegt -> Mechanik der staerksten Engine-Karte -> Tribal -> Deck-Archetyp.
+ */
+export interface EngineClaim {
+  id: string;
+  /** Hook (Bild und Sprache), 5-8 Woerter, mit Punkt */
+  claim: string;
+  /** Satz zur Commander-Faehigkeit (statt den Oracle-Text vorzulesen), null = aus dem Text ableiten */
+  commanderSay: string | null;
+  /** Der Commander (Name wie in der Liste), dessen Text die Aussage traegt */
+  commander: string;
+  /** Absatz im Oracle-Text des Commanders, der markiert wird */
+  line: string | null;
+  /** Wie das Deck gewinnt, kurzer Satz fuer die Endkarte */
+  win: string;
+}
+
+const CLAIM_BY_ID: Record<string, { claim: string; win: string }> = {
+  bigspells: { claim: "The bigger the spell, the bigger the payoff.", win: "One huge spell turn swings the whole game." },
+  tokens: { claim: "This commander turns every turn into an army.", win: "A huge board swings for lethal." },
+  counters: { claim: "This deck gets bigger every single turn.", win: "Oversized creatures swing through every blocker." },
+  graveyard: { claim: "The graveyard is just a second hand.", win: "The same threats keep coming back." },
+  aristocrats: { claim: "Every creature that dies drains the table.", win: "Death triggers drain everyone out." },
+  spellslinger: { claim: "Every spell you cast pays you back.", win: "One big spell turn ends it." },
+  artifacts: { claim: "Every artifact here turns into value.", win: "The artifact pile turns into a win." },
+  enchantress: { claim: "Every enchantment draws you a card.", win: "A wall of enchantments locks the table out." },
+  landfall: { claim: "Every land drop is an attack.", win: "Land drops turn into lethal." },
+  blink: { claim: "Same creature, same trigger, again and again.", win: "Repeated triggers bury the table in value." },
+  lifegain: { claim: "Every life point turns into pressure.", win: "All that life turns into damage." },
+  voltron: { claim: "One creature. Twenty-one damage.", win: "Twenty-one commander damage ends it." },
+  dragons: { claim: "Ramp into a sky full of dragons.", win: "A sky full of dragons ends it in two swings." },
+  attack: { claim: "Every attack here gets paid off.", win: "Each attack snowballs into the next." },
+  draw: { claim: "Every card you draw fuels the engine.", win: "Out-draw the table, then close it." },
+  etb: { claim: "Same creature, same trigger, again and again.", win: "Repeated triggers bury the table in value." },
+};
+/** Engine-Mechanik (engine.ts) -> Archetyp-Aussage */
+const MECH_TO_CLAIM: Record<string, string> = {
+  tokens: "tokens", sacrifice: "aristocrats", death: "aristocrats", counters: "counters", spells: "spellslinger",
+  graveyard: "graveyard", lands: "landfall", artifacts: "artifacts", attack: "attack", lifegain: "lifegain",
+  etb: "etb", draw: "draw", mv: "bigspells", "mv-cheat": "bigspells",
+};
+
+const paragraphs = (c: EnrichedCard) => c.oracleText.split("\n").map((p) => p.trim()).filter(Boolean);
+
+export function engineClaim(deck: Deck): EngineClaim {
+  const cmds = deck.commanders;
+  const a = analyzeDeck(deck);
+  const pt = (s: string) => s.match(/\b(\d+)\/(\d+)\b/)?.[0];
+  // 1. bekannte Commander-Muster: Aussage + eigener Satz zur Faehigkeit
+  const PATTERNS: { id: string; re: RegExp; claim: (c: EnrichedCard, line: string) => string; say: (c: EnrichedCard, line: string, s: string) => string; win: string }[] = [
+    {
+      id: "mvdamage",
+      re: /deals? damage equal to [^.]*mana value/i,
+      claim: () => "Every big spell is also a fireball.",
+      say: (_c, l) =>
+        `${/first spell/i.test(l) ? "Your first spell each turn" : "Every spell you cast"} hits ${/at random/i.test(l) ? "a random opponent" : "an opponent"} for its mana value.`,
+      win: "Two big spells and someone is dead.",
+    },
+    {
+      id: "deathdrain",
+      re: /whenever [^.]*creature[^.]*(?:dies|\bdie\b)[^.]*(?:damage to each opponent|each opponent loses)/i,
+      claim: () => "Every creature that dies pings the table.",
+      say: (_c, _l, s) => `Every time a creature dies, ${s} hits each opponent.`,
+      win: "One board wipe and the whole table bleeds out.",
+    },
+    {
+      id: "tokencopy",
+      re: /create (?:a )?tokens? that(?:'s| are) (?:a )?cop(?:y|ies) of (?:target|a|each|another) tokens?/i,
+      claim: () => "Your tokens copy themselves every turn.",
+      say: (_c, l, s) => `${/end step/i.test(l) ? "At every end step" : "Every turn"}, ${s} copies one of your tokens.`,
+      win: "The board doubles until it's lethal.",
+    },
+    {
+      id: "dice",
+      re: /whenever you roll[^.]*create/i,
+      claim: () => "Roll dice, build an army.",
+      say: (c, l) => abilitySentence(c, l),
+      win: "The dice keep rolling until the army wins.",
+    },
+    {
+      id: "creaturecast",
+      re: /whenever you cast a creature spell[\s\S]*(?:damage[^.]*each opponent|each opponent loses)/i,
+      claim: () => "Big creatures here draw cards and burn.",
+      say: (_c, _l, s) => `Every big creature you cast makes ${s} draw cards and hit every opponent.`,
+      win: "Every big creature is a fireball to the face.",
+    },
+    {
+      id: "animate",
+      re: /(?:artifacts?|enchantments?)[^.]*(?:is|are) (?:a |an )?\d+\/\d+ [^.]*creatures?/i,
+      claim: (_c, l) => (/artifact/i.test(l) && /enchantment/i.test(l) ? "Your artifacts and enchantments start attacking." : /artifact/i.test(l) ? "Your artifacts start attacking." : "Your enchantments start attacking."),
+      say: (_c, l, s) =>
+        `On your turn, ${s} turns your ${/artifact/i.test(l) && /enchantment/i.test(l) ? "artifacts and enchantments" : /artifact/i.test(l) ? "artifacts" : "enchantments"} into ${pt(l) ?? "big"} creatures.`,
+      win: "A board of indestructible attackers ends it fast.",
+    },
+    {
+      id: "oppsac",
+      re: /each opponent sacrifices/i,
+      claim: () => "Your opponents sacrifice their own creatures.",
+      say: (c, l, s) => (/discard your hand/i.test(c.oracleText) ? `Discard your hand, and each opponent sacrifices a creature for every card.` : abilitySentence(c, l) || `${s} makes every opponent sacrifice.`),
+      win: "Empty boards can't stop your attacks.",
+    },
+  ];
+  for (const p of PATTERNS) {
+    for (const c of cmds) {
+      const text = stripReminder(c.oracleText.replace(/\n/g, " \n "));
+      if (!p.re.test(text)) continue;
+      const line = paragraphs(c).find((x) => p.re.test(stripReminder(x))) ?? paragraphs(c).find((x) => x.length > 30) ?? null;
+      return { id: p.id, claim: p.claim(c, line ?? ""), commanderSay: p.say(c, line ?? "", shortName(c.name)), commander: c.name, line, win: p.win };
+    }
+  }
+  // 2. Archetyp, den ein Commander-Text selbst traegt
+  const tr = tribe(deck);
+  const plural = (t: string) => (/(?:lf|rf)$/i.test(t) ? t.slice(0, -1) + "ves" : /(?:s|x|ch|sh)$/i.test(t) ? t + "es" : t + "s");
+  const fromId = (id: string, c: EnrichedCard | undefined, test?: RegExp): EngineClaim => {
+    const cmd = c ?? cmds[0];
+    const ps = cmd ? paragraphs(cmd) : [];
+    const line = (test && ps.find((x) => test.test(x))) || ps.find((x) => x.length > 30) || null;
+    const t = CLAIM_BY_ID[id] ?? { claim: "This commander snowballs every single turn.", win: "Out-value the table, then close it." };
+    return { id, claim: t.claim, commanderSay: null, commander: cmd?.name ?? "", line, win: t.win };
+  };
+  // Tribal-Commander ("Sacrifice a Rat: create X Rats"): das Volk ist die Aussage
+  const tribeRe = tr ? new RegExp(`\\b(?:${tr.name}|${plural(tr.name)})\\b`) : null;
+  const tribalCmd = tribeRe ? cmds.find((c) => tribeRe.test(c.oracleText)) : undefined;
+  if (tr && tribalCmd) {
+    const line = paragraphs(tribalCmd).find((x) => x.length > 30 && tribeRe!.test(x)) ?? null;
+    return { id: "tribal", claim: `A whole army of ${plural(tr.name)}, one leader.`, commanderSay: null, commander: tribalCmd.name, line, win: `The ${plural(tr.name)} swarm the table.` };
+  }
+  for (const arch of detectArchetypes(deck)) {
+    const c = cmds.find((x) => arch.test.test(x.oracleText));
+    if (c && CLAIM_BY_ID[arch.id]) return fromId(arch.id, c, arch.test);
+  }
+  // 3. Mechanik der staerksten Engine-Karte (die ist ja ueber den Commander gefunden)
+  for (const k of a.keyCards) {
+    const mech = a.engineMech[k.name] ?? "";
+    if (/^tribal/.test(mech) && tr) break;
+    const id = MECH_TO_CLAIM[mech.replace(/^deck-/, "")];
+    if (id) return fromId(id, undefined);
+  }
+  // 4. Tribal
+  if (tr) {
+    return { id: "tribal", claim: `A whole army of ${plural(tr.name)}, one leader.`, commanderSay: null, commander: cmds[0]?.name ?? "", line: cmds[0] ? paragraphs(cmds[0]).find((x) => x.length > 30) ?? null : null, win: `The ${plural(tr.name)} swarm the table.` };
+  }
+  // 5. Archetyp aus der Deckliste, sonst allgemein
+  return fromId(a.archetypeId ?? "generic", undefined);
+}
+
+/** Faehigkeit als ganzer Satz zum Vorlesen (erster Satz, Name gekuerzt) */
+function abilitySentence(c: EnrichedCard, line: string): string {
+  const t = stripReminder(line).split(c.name).join(shortName(c.name));
+  const first = t.split(/(?<=\.)\s+/)[0] ?? t;
+  return first.length <= 120 ? first : "";
+}
+
+/**
+ * Nebenkarten, falls die Engine-Suche (engine.ts) weniger als n Karten findet:
+ * Synergie-Punkte wie im Carousel, dazu der Absatz, der die Rolle traegt.
+ */
+export function supportCards(deck: Deck, n: number, exclude: string[]): { card: EnrichedCard; line: string | null; role: string }[] {
+  const main = detectArchetypes(deck)[0];
+  return keyCardObjs(deck, main, n + exclude.length)
+    .filter((c) => !exclude.includes(c.name))
+    .slice(0, n)
+    .map((c) => {
+      const hit = ROLES.find(([re]) => re.test(c.oracleText));
+      const line = hit ? paragraphs(c).find((p) => hit[0].test(p)) ?? null : null;
+      return { card: c, line, role: cardRole(c) };
+    });
 }
 
 // ---------------------------------------------------------------------------

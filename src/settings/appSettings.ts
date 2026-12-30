@@ -38,9 +38,15 @@ export interface AppSettings {
   /**
    * Stil der Combo-Reels: "classic" = bisheriger Look (eine Karte gross, Untertitel),
    * "detail" = Test-Stil, der tiefer in die Karten geht (Zoom auf den Kartentext,
-   * markierte Faehigkeit, Voraussetzungen, Loop-Zaehler). Standard bleibt classic.
+   * markierte Faehigkeit, Voraussetzungen, Loop-Zaehler). Standard: detail.
    */
   comboReelStyle: "classic" | "detail";
+  /**
+   * Stil der Deck-Reels: "detail" (Standard) = kurz (15-25 s), Hook mit der Engine-Aussage,
+   * Zoom auf die markierte Commander-Faehigkeit und 2-3 Engine-Karten, Preis am Ende.
+   * "classic" = bisheriges Reel mit allen Szenen (Laenge ueber reelLength).
+   */
+  deckReelStyle: "classic" | "detail";
   /** MTG-News (Scryfall: neue Commander, Bann-/Game-Changer-Aenderungen) */
   newsEnabled: boolean;
   newsPush: boolean;
@@ -73,6 +79,7 @@ function envDefaults(): AppSettings {
     autoHideSpam: config.autoHideSpam,
     reelLength: "full",
     comboReelStyle: "detail",
+    deckReelStyle: "detail",
     newsEnabled: true,
     newsPush: true,
     newsFeeds: [],
@@ -123,6 +130,7 @@ function sanitize(s: Partial<AppSettings>): AppSettings {
     autoHideSpam: typeof s.autoHideSpam === "boolean" ? s.autoHideSpam : d.autoHideSpam,
     reelLength: s.reelLength === "full" || s.reelLength === "short" ? s.reelLength : d.reelLength,
     comboReelStyle: s.comboReelStyle === "detail" || s.comboReelStyle === "classic" ? s.comboReelStyle : d.comboReelStyle,
+    deckReelStyle: s.deckReelStyle === "detail" || s.deckReelStyle === "classic" ? s.deckReelStyle : d.deckReelStyle,
     newsEnabled: typeof s.newsEnabled === "boolean" ? s.newsEnabled : d.newsEnabled,
     newsPush: typeof s.newsPush === "boolean" ? s.newsPush : d.newsPush,
     newsFeeds: Array.isArray(s.newsFeeds)
