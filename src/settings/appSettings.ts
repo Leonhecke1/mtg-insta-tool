@@ -72,7 +72,7 @@ function envDefaults(): AppSettings {
     autoReplyDelayMin: config.autoReplyDelayMin,
     autoHideSpam: config.autoHideSpam,
     reelLength: "full",
-    comboReelStyle: "classic",
+    comboReelStyle: "detail",
     newsEnabled: true,
     newsPush: true,
     newsFeeds: [],
