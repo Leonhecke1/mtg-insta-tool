@@ -6,6 +6,8 @@ ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
 ramp.needsUpdate = true;
 
 const cache = new Map();
+/** kuehles Randlicht (Mondlicht vom Fenster) */
+const COOL_RIM = "#8fa8ff";
 
 /** Toon-Material mit Randlicht (rim) in der Lampenfarbe */
 export function toon(color, o = {}) {
@@ -14,19 +16,27 @@ export function toon(color, o = {}) {
   const m = new THREE.MeshToonMaterial({ color, gradientMap: ramp, ...(o.map ? { map: o.map } : {}), ...(o.emissive ? { emissive: o.emissive } : {}), transparent: !!o.transparent, side: o.side ?? THREE.FrontSide });
   const rim = new THREE.Color(o.rim ?? "#ffd9a8");
   const rimK = o.rimK ?? 0.35;
+  const cool = new THREE.Color(o.rimCool ?? COOL_RIM);
   m.onBeforeCompile = (sh) => {
     sh.uniforms.rimColor = { value: rim };
+    sh.uniforms.rimCool = { value: cool };
     sh.uniforms.rimK = { value: rimK };
+    // Randlicht zweifarbig: nach oben gewandte Kanten warm (Lampe), seitliche/untere kuehl
+    // (Mondlicht vom Fenster) -> Figuren loesen sich vom dunklen Hintergrund. Normale im
+    // Kameraraum; die Kamera ist nie stark geneigt, also ist n.y ~ "oben".
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform vec3 rimColor;\nuniform float rimK;")
+      .replace("#include <common>", "#include <common>\nuniform vec3 rimColor;\nuniform vec3 rimCool;\nuniform float rimK;")
       .replace(
         "#include <opaque_fragment>",
-        `{ float fr = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
-           outgoingLight += rimColor * rimK * smoothstep(0.55, 0.95, fr) * (0.6 + 0.4 * diffuseColor.rgb); }
+        `{ vec3 nv = normalize(normal);
+           float fr = 1.0 - clamp(dot(nv, normalize(vViewPosition)), 0.0, 1.0);
+           float up = smoothstep(-0.2, 0.6, nv.y);
+           vec3 rc = mix(rimCool * 1.15, rimColor, up);
+           outgoingLight += rc * rimK * smoothstep(0.55, 0.95, fr) * (0.6 + 0.4 * diffuseColor.rgb); }
          #include <opaque_fragment>`
       );
   };
-  m.customProgramCacheKey = () => "toonrim";
+  m.customProgramCacheKey = () => "toonrim2";
   cache.set(key, m);
   return m;
 }

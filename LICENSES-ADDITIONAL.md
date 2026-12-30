@@ -20,5 +20,6 @@ No animation library is used: all motion is computed per frame in plain JS (dete
 | FXAAShader.js (three.js examples) | `assets/table3d/vendor/FXAAShader.js` | MIT (three.js) | FXAA after Jasper Flick / NVIDIA white paper, port by Dave Hoskins |
 | Chibi characters "Wren" (ranger) and "Arlo" (wizard), room, props, card back | `assets/table3d/js/*.js` | Own work (part of this repo) | Built procedurally from primitives in code (no models, no textures from elsewhere), not modelled on any existing character or franchise |
 | Card back design | `assets/table3d/js/cards.js` | Own work | Deliberately NOT the official Magic card back (trademark) |
+| Room environment: wallpaper, wood grain, playmat motif (crescent ring, constellations), night sky, hills, curtains, shelves, dust motes, colour grade | `assets/table3d/js/room.js`, `main.js`, `toon.js` | Own work | Drawn procedurally into canvases / generated in code at load time; no external textures, images or fonts |
 
 No VRM/glTF avatars or animation libraries are used: all character motion (gestures via IK, nods, blinks, lip sync) is computed per frame in plain JS.
