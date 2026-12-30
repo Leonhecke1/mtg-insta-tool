@@ -5,6 +5,7 @@ import { end, lcFirst } from "../../skills/narration";
 import { NUM, trimClause } from "../comboReel";
 import { abilityGist } from "../detailKit";
 import { comboWeaknessLine, CounterplayItem, pickCounterplay } from "../../combos/counterplay";
+import { ComboWin, comboWinTail } from "../../combos/finisher";
 
 /**
  * Drehbuch fuer das Tisch-Reel: zwei Figuren am Spieltisch.
@@ -39,6 +40,19 @@ export interface TableLine {
   gesture?: "wait" | "point" | "tap" | "think" | "cheer" | "ask" | "present";
   /** "How to stop it": Zielkarte (pop) mit Fadenkreuz/Symbol + bis zu 2 Antworten */
   stop?: StopInfo;
+  /** "+ WIN CON": die Zeile zeigt die Siegkarte (pop = deren Index in TableScript.cards), sie zaehlt nicht als Combo-Teil */
+  finisher?: FinisherInfo;
+}
+
+/** Siegkarte (finisher.ts) im Tisch-Reel */
+export interface FinisherInfo {
+  /** Index in TableScript.cards */
+  card: number;
+  name: string;
+  /** sprechbarer Grund, z. B. "every creature death drains each opponent for 1" */
+  how: string;
+  /** Ergebnis der Combo, das sie ausnutzt ("Infinite death triggers") */
+  uses: string;
 }
 
 export interface StopRow {
@@ -160,13 +174,40 @@ export function comboCards(c: Combo): TableCard[] {
   }));
 }
 
+/** Siegkarte als TableCard (Faehigkeit fuer den Textmarker aus finisher.ts), null ohne Karte */
+export function finisherTableCard(win: ComboWin | undefined): TableCard | null {
+  if (!win?.card || win.info.kind !== "finisher") return null;
+  const k = win.card;
+  return { name: k.name, shortName: k.shortName, image: k.image ?? null, oracle: k.oracle, abilities: win.abilities };
+}
+
+/**
+ * Wiederverwendbarer Beat "Und wie gewinne ich damit?" (auch fuer das 3D-Tisch-Reel):
+ *   A fragt, B legt die Siegkarte auf den Tisch, sie klappt gross auf (Faehigkeit markiert).
+ * cardIndex = Index der Siegkarte in TableScript.cards (siehe finisherTableCard).
+ */
+export function finisherLines(c: Pick<Combo, "id">, win: ComboWin, cardIndex: number): TableLine[] {
+  if (win.info.kind !== "finisher" || !win.card) return [];
+  const f = win.info.finisher;
+  const k = win.card;
+  const name = k.name.includes(",") ? k.shortName : k.name;
+  const finisher: FinisherInfo = { card: cardIndex, name: k.name, how: f.how, uses: f.uses };
+  return [
+    { who: "A", say: pick(["Okay, but how do I actually win with that?", "Cool, but how does that actually win?", "Sure, but how do I win with it?"], c.id + "w"), gesture: "think" },
+    { who: "B", say: `Add ${name}. ${cap(f.how)}.`, pop: cardIndex, play: [cardIndex], gesture: "present", finisher },
+  ];
+}
+
 /**
  * Combo-Dialog:
  *   A Hook ("Wait, three cards give you infinite mana?") - B spielt dabei alle Karten aus
  *   [B Voraussetzung]  -> B erklaert den Loop Schritt fuer Schritt, jede handelnde Karte klappt
- *   einmal gross auf (Faehigkeit markiert)  -> A fragt nach, B loest auf  -> A: Preis + Frage
+ *   einmal gross auf (Faehigkeit markiert)  -> A fragt nach, B loest auf
+ *   -> [A "how do I win?", B legt die Siegkarte (finisher.ts), nur wenn win mitgegeben wird]
+ *   -> [A "how do I stop it?", B Konterspiel]  -> A: Preis + Frage
+ * Ohne win (z. B. 3D-Tisch-Reel, das es noch nicht laedt) bleibt alles wie vorher.
  */
-export function comboDialogue(c: Combo): TableScript {
+export function comboDialogue(c: Combo, win?: ComboWin): TableScript {
   const { total: n } = comboPieceCount(c);
   const names = c.cards.map((k) => k.name);
   const nick = nicknames(names);
@@ -238,7 +279,15 @@ export function comboDialogue(c: Combo): TableScript {
   const stops = pickCounterplay(c, 2);
   if (!stops.length) lines.push({ who: "A", say: infinite ? pick(["So it just never stops?", "Wait, it loops forever?"], c.id + "r") : "And that's it?", gesture: "ask" });
   const resLead = stops.length ? (infinite ? "And it never stops." : "And that's it.") : infinite ? "Never." : "That's it.";
-  lines.push({ who: "B", say: `${resLead} ${resSay}`, gesture: "present", headline: { kind: "result", chip: "RESULT", big: infinite ? "∞" : "", lines: results.slice(0, 3) } });
+  // Wie gewinnt man? Siegkarte als eigener Beat, sonst ein kurzer Nachsatz ("That's game.")
+  const finCard = finisherTableCard(win);
+  const tail = !win || finCard ? "" : win.info.kind === "finisher" ? `To win, add ${win.info.finisher.card}.` : comboWinTail(win.info, res);
+  lines.push({ who: "B", say: `${resLead} ${resSay}${tail ? ` ${tail}` : ""}`, gesture: "present", headline: { kind: "result", chip: "RESULT", big: infinite ? "∞" : "", lines: results.slice(0, 3) } });
+  const cards = comboCards(c);
+  if (win && finCard) {
+    cards.push(finCard);
+    lines.push(...finisherLines(c, win, cards.length - 1));
+  }
   if (stops.length) {
     const top = stops[0];
     const target = stops.find((x) => x.card != null)?.card;
@@ -248,7 +297,8 @@ export function comboDialogue(c: Combo): TableScript {
       when: it.when && /^(in response|before combat|before it starts)$/.test(it.when) ? it.when : undefined,
       sub: [it.why ?? it.hint, it.examples?.length ? `e.g. ${it.examples.slice(0, 2).join(", ")}` : ""].filter(Boolean).join(" · ") || undefined,
     }));
-    lines.push({ who: "A", say: pick(["Okay, but how do I stop it?", "Cool. And how do I stop it?", "Okay, so how do I shut it down?"], c.id + "s"), gesture: "think", headline: { kind: "stop", chip: "HOW TO STOP IT", big: "HOW DO I\nSTOP IT?" } });
+    const stopQ = finCard ? ["And how do I stop it?", "Fair. And how do I stop it?", "And if it's used against me?"] : ["Okay, but how do I stop it?", "Cool. And how do I stop it?", "Okay, so how do I shut it down?"];
+    lines.push({ who: "A", say: pick(stopQ, c.id + "s"), gesture: "think", headline: { kind: "stop", chip: "HOW TO STOP IT", big: "HOW DO I\nSTOP IT?" } });
     lines.push({
       who: "B",
       say: comboWeaknessLine(c, { short: true }),
@@ -266,7 +316,7 @@ export function comboDialogue(c: Combo): TableScript {
     gesture: "cheer",
     headline: { kind: "cta", chip: price != null ? `WHOLE COMBO ≈ €${price.toFixed(2)}` : "", big: "Would you\nrun this?" },
   });
-  return { lines: fitBudget(lines), cards: comboCards(c), colors: c.identity.split("").filter((x) => "WUBRG".includes(x)), priceEur: price };
+  return { lines: fitBudget(lines), cards, colors: c.identity.split("").filter((x) => "WUBRG".includes(x)), priceEur: price };
 }
 
 /** Sprechtext insgesamt (Zeichen); ~14 Zeichen/s bei Kokoro mit TABLE_SPEED 1.1 */

@@ -13,6 +13,7 @@ import { activatedEffect, asYouClause, end, lcFirst, startsWithVerb } from "../s
 import { LAND, STYLE_HTML, STYLE_JS, styleCss } from "./reelStyle";
 import { loadManaFontCss } from "./manaFont";
 import { comboScript, NUM, renderComboVideo, resultShort, timeBeats, trimClause } from "./comboReel";
+import { ComboWin, comboWinTail, loadComboWin } from "../combos/finisher";
 import { abilityGist, abilityHtml, bgHtml, cap, CardInfo, cardImg, cardInfo, cardsJson, DETAIL_JS, detailCss, HL_AT, manaHtml, PANEL_AT, progHtml, srcJson, ZOOM_AT, ZOOM_DUR, HL_DUR } from "./detailKit";
 
 /**
@@ -26,6 +27,8 @@ import { abilityGist, abilityHtml, bgHtml, cap, CardInfo, cardImg, cardInfo, car
  *   -> DU BRAUCHST AUSSERDEM (Voraussetzungen, falls vorhanden)
  *   -> THE LOOP: alle Karten im Kreis, Schritt fuer Schritt, Zaehler laufen hoch
  *   -> RESULT (Zaehler springen auf unendlich)
+ *   -> HOW YOU WIN (Siegkarte aus finisher.ts, wenn die Combo nicht selbst gewinnt: "+ WIN CON",
+ *      Kamerafahrt + Textmarker wie bei den Combo-Teilen, zaehlt nicht als Combo-Teil)
  *   -> HOW TO STOP IT (Konterspiel aus counterplay.ts: Zielkarte mit Fadenkreuz bzw. Symbol,
  *      darunter bis zu 3 Antworten als Checkliste mit Symbol je Art und Kartenbild)
  *   -> Frage + Preis
@@ -52,7 +55,9 @@ const SLAM_AT = [0.0, 0.3, 0.6]; // Hook: Karten schlagen ein
 const STOP_LOCK = 0.45; // Konterspiel: Fadenkreuz/Symbol rastet auf der Zielkarte ein
 const STOP_ROW = 0.6; // Konterspiel: erste Antwort-Zeile
 
-type Kind = "hook" | "piece" | "needs" | "step" | "result" | "stop" | "cta";
+type Kind = "hook" | "piece" | "needs" | "step" | "result" | "win" | "stop" | "cta";
+/** Siegkarten-Szene: kuerzer als eine Combo-Karte (Kamera + Marker frueher) */
+const WIN_T = { ZA: 0.45, ZD: 0.6, HA: 1.0, HD: 0.6, PANEL: 0.9 };
 interface DBeat {
   kind: Kind;
   base: number;
@@ -111,7 +116,7 @@ function stepGist(s: string): string {
  * ~13 Zeichen/s): der volle Kartentext und die vollen Schritte stehen im Bild,
  * gesprochen wird nur der Kern.
  */
-export function detailScript(c: Combo): DBeat[] {
+export function detailScript(c: Combo, win?: ComboWin): DBeat[] {
   const classic = comboScript(c).beats;
   const n = comboPieceCount(c);
   const res = hookResult(c);
@@ -164,20 +169,31 @@ export function detailScript(c: Combo): DBeat[] {
       beats.push({ kind: "step", step: b.step, card: b.card, base: 2.6, say: end(`${lead} ${asYouClause(stepGist(s))}`), text: trimClause(s, 150) });
     });
   const repeat = c.steps.some((s) => /^repeat/i.test(s.trim()));
-  beats.push({
-    kind: "result",
-    base: 2.8,
-    say: startsWithVerb(lower) ? `${repeat ? "Repeat it to" : "That lets you"} ${lower}.` : `${repeat ? "Repeat it for" : "That gives you"} ${lower}.`,
-  });
+  const resSay = startsWithVerb(lower) ? `${repeat ? "Repeat it to" : "That lets you"} ${lower}.` : `${repeat ? "Repeat it for" : "That gives you"} ${lower}.`;
+  // Wie gewinnt man? Siegkarte als eigener kurzer Beat, sonst ein Nachsatz ("That's game.")
+  const fin = win?.info.kind === "finisher" ? win.info.finisher : null;
+  const tail = !win ? "" : fin ? (win.card ? "" : `To win, add ${fin.card}.`) : comboWinTail(win.info, res);
+  beats.push({ kind: "result", base: 2.8, say: tail ? `${resSay} ${tail}` : resSay });
+  if (fin && win?.card) beats.push({ kind: "win", card: c.cards.length, base: 3.2, say: winSay(win, false) });
   // Konterspiel: ein Satz, die Antworten stehen im Bild. Hintergrund = Kunst der Zielkarte.
   const stops = pickCounterplay(c, 3);
   if (stops.length) beats.push({ kind: "stop", base: 3.4, say: comboWeaknessLine(c), card: stopCard(stops) });
   beats.push({ kind: "cta", base: 2.2, say: "Would you play this?" });
-  return fitBudget(c, beats);
+  return fitBudget(c, beats, win);
+}
+
+/** "How do you win? Add Zulaport Cutthroat: every creature death drains each opponent for 1." */
+function winSay(win: ComboWin, short: boolean): string {
+  if (win.info.kind !== "finisher" || !win.card) return "";
+  const k = win.card;
+  const name = k.name.includes(",") ? k.shortName : k.name;
+  // kurz: ohne Frage, aber MIT Begruendung (nur der Name erklaert nicht, wie man gewinnt)
+  return short ? `To win, add ${name}: ${win.info.finisher.how}.` : `How do you win? Add ${name}: ${win.info.finisher.how}.`;
 }
 
 /** Ziel-Laenge mit Stimme (Instagram: kurz halten) */
 const BUDGET_SEC = 38;
+const WIN_EXTRA_SEC = 3.5;
 /** Geschaetzte Laenge (Kokoro spricht ~16 Zeichen/s, plus Luft), wie timeBeats */
 const estimate = (beats: DBeat[]) => beats.reduce((t, b) => t + Math.max(b.base, b.say.length / 16 + 0.4), 0);
 
@@ -185,16 +201,21 @@ const estimate = (beats: DBeat[]) => beats.reduce((t, b) => t + Math.max(b.base,
  * Zu lang? Der Reihe nach kuerzen, bis es passt:
  *  1. dritten Loop-Schritt weglassen (steht ohnehin in der Caption), Zaehler laufen trotzdem bis ∞
  *  2. Schwachstellen-Satz ohne Nachsatz ("... and the loop stops")
+ *  3. Siegkarte ohne Einleitungsfrage ("To win, add X: ..."), die Begruendung bleibt immer
+ * Der Siegkarten-Beat bekommt ~3,5 s zusaetzliches Budget (er ist neuer Inhalt, kein Fuellsel).
  */
-function fitBudget(c: Combo, beats: DBeat[]): DBeat[] {
+function fitBudget(c: Combo, beats: DBeat[], win?: ComboWin): DBeat[] {
   let out = beats;
+  const budget = BUDGET_SEC + (out.some((b) => b.kind === "win") ? WIN_EXTRA_SEC : 0);
   const steps = out.filter((b) => b.kind === "step");
-  if (estimate(out) > BUDGET_SEC && steps.length > 2) {
+  if (estimate(out) > budget && steps.length > 2) {
     const last = steps[steps.length - 1];
     out = out.filter((b) => b !== last);
   }
   const stop = out.find((b) => b.kind === "stop");
-  if (stop && estimate(out) > BUDGET_SEC) stop.say = comboWeaknessLine(c, { short: true });
+  if (stop && estimate(out) > budget) stop.say = comboWeaknessLine(c, { short: true });
+  const w = out.find((b) => b.kind === "win");
+  if (w && win && estimate(out) > budget) w.say = winSay(win, true);
   return out;
 }
 
@@ -248,6 +269,12 @@ function detailCues(beats: TBeat[], ncards: number): { cues: Cue[]; impacts: [nu
         cues.push({ at: b.start + ZOOM_AT, kind: "whoosh", gain: 0.6 });
         cues.push({ at: b.start + HL_AT + 0.05, kind: "pop", gain: 0.7 });
         break;
+      case "win":
+        cues.push({ at: b.start + 0.15, kind: "thud", gain: 0.8 });
+        impacts.push([b.start + 0.15, 0.18]);
+        cues.push({ at: b.start + WIN_T.ZA, kind: "whoosh", gain: 0.5 });
+        cues.push({ at: b.start + WIN_T.HA + 0.05, kind: "pop", gain: 0.7 });
+        break;
       case "needs":
         for (let k = 0; k < 4; k++) cues.push({ at: b.start + 0.45 + k * 0.45, kind: "pop", gain: 0.55 });
         break;
@@ -296,9 +323,11 @@ function markNames(html: string, c: Combo): string {
   return c.cards.reduce((t, k) => t.split(escapeHtml(k.shortName)).join(`<b class="nm">${escapeHtml(k.shortName)}</b>`), html);
 }
 
-function sceneHtml(b: TBeat, idx: number, beats: TBeat[], c: Combo, accent: string): string {
+function sceneHtml(b: TBeat, idx: number, beats: TBeat[], c: Combo, accent: string, win?: ComboWin): string {
   const cont = b.kind === "step" && idx > 0 && beats[idx - 1].kind === "step";
-  const attrs = `class="beat k-${b.kind}" data-kind="${b.kind}" data-start="${b.start}" data-dur="${b.dur}"${b.card != null ? ` data-card="${b.card}"` : ""}${cont ? ' data-cont="1"' : ""}`;
+  // Siegkarte nutzt Kamerafahrt/Markierung der Combo-Teile (detailKit: section.k-piece), nur schneller
+  const winAttrs = b.kind === "win" ? ` data-za="${WIN_T.ZA}" data-zd="${WIN_T.ZD}" data-ha="${WIN_T.HA}" data-hd="${WIN_T.HD}"` : "";
+  const attrs = `class="beat k-${b.kind}${b.kind === "win" ? " k-piece" : ""}"${winAttrs} data-kind="${b.kind}" data-start="${b.start}" data-dur="${b.dur}"${b.card != null ? ` data-card="${b.card}"` : ""}${cont ? ' data-cont="1"' : ""}`;
   const n = c.cards.length;
   const counters = () => {
     const labels = counterLabels(c);
@@ -328,6 +357,17 @@ function sceneHtml(b: TBeat, idx: number, beats: TBeat[], c: Combo, accent: stri
         <div class="cname fit1 anim" data-d="0.05" data-y="-20" data-max="62" data-min="34">${escapeHtml(k.name)}</div>
         <div class="lens"><div class="cwrap">${cardImg(b.card!, "lensimg")}<div class="spot"></div></div></div>
         <div class="panel fit anim" data-d="${PANEL_AT}" data-y="50" data-max="66" data-min="28">${abil.map(abilityHtml).join("") || `<div class="ab"><div class="eff">${escapeHtml(k.typeLine)}</div></div>`}</div>
+      </section>`;
+    }
+    case "win": {
+      const k = win?.card;
+      if (!k) return `<section ${attrs}></section>`;
+      const abil = win.abilities.length ? win.abilities : [k.oracle.split("\n")[0]];
+      return `<section ${attrs}>
+        <div class="chip anim wchip" data-d="0" data-y="-30">+ WIN CON</div>
+        <div class="cname fit1 anim" data-d="0.05" data-y="-20" data-max="62" data-min="34">${escapeHtml(k.name)}</div>
+        <div class="lens"><div class="cwrap">${cardImg(b.card!, "lensimg")}<div class="spot"></div></div></div>
+        <div class="panel fit anim" data-d="${WIN_T.PANEL}" data-y="50" data-max="66" data-min="28">${abil.map(abilityHtml).join("")}<div class="wnote">extra card · not part of the combo</div></div>
       </section>`;
     }
     case "needs": {
@@ -419,12 +459,12 @@ function sceneHtml(b: TBeat, idx: number, beats: TBeat[], c: Combo, accent: stri
   }
 }
 
-function pageHtml(c: Combo, beats: TBeat[], total: number, impacts: [number, number][], infos: CardInfo[]): string {
+function pageHtml(c: Combo, beats: TBeat[], total: number, impacts: [number, number][], infos: CardInfo[], win?: ComboWin): string {
   const colors = c.identity.split("").filter((x) => "WUBRG".includes(x)) as ColorCode[];
   const accent = colors.length ? MANA_CIRCLE_COLORS[colors[0]] : "#F8E7B9";
   const hi = "#FFD84A";
   // Hintergrund je Szene: Kunst der gezeigten Karte, sonst der ersten
-  const bgOf = (b: TBeat) => c.cards[b.card ?? 0]?.art ?? c.cards[0]?.art ?? "";
+  const bgOf = (b: TBeat) => (b.kind === "win" ? win?.card?.art : undefined) ?? c.cards[b.card ?? 0]?.art ?? c.cards[0]?.art ?? "";
   const bgs = [...new Set(beats.map(bgOf))];
   const firstStep = beats.find((b) => b.kind === "step");
   const result = beats.find((b) => b.kind === "result")!;
@@ -479,6 +519,9 @@ function pageHtml(c: Combo, beats: TBeat[], total: number, impacts: [number, num
   .res { position: absolute; left: 60px; right: 60px; top: 900px; display: grid; gap: 22px; text-align: center; }
   .res div { font-size: 64px; line-height: 1.08; font-weight: 900; text-shadow: 0 8px 40px rgba(0,0,0,.7); }
   .res div:first-child { color: ${hi}; font-size: 80px; }
+  /* Siegkarte */
+  .wchip { background: ${hi}; color: #111; border-color: #111; }
+  .wnote { font-size: .46em; font-weight: 800; letter-spacing: 2px; color: rgba(255,255,255,.72); text-align: center; text-transform: uppercase; }
   /* CTA */
   .cfan { position: absolute; left: 0; right: 0; top: 260px; height: 600px; }
   .fc { position: absolute; left: 50%; top: 0; width: 380px; margin-left: -190px; }
@@ -489,7 +532,7 @@ function pageHtml(c: Combo, beats: TBeat[], total: number, impacts: [number, num
   ${bgHtml(bgs)}
   <div id="shade"></div>
   <div id="stage">
-    ${beats.map((b, i) => sceneHtml(b, i, beats, c, accent)).join("\n")}
+    ${beats.map((b, i) => sceneHtml(b, i, beats, c, accent, win)).join("\n")}
   </div>
   ${STYLE_HTML}
   ${progHtml(beats.map((b) => b.start), total)}
@@ -541,7 +584,7 @@ function pageHtml(c: Combo, beats: TBeat[], total: number, impacts: [number, num
     const { sec, lt, dur } = shown;
     animEls(sec, lt);
     const kind = sec.dataset.kind;
-    if (kind === "piece") pieceFrame(sec, lt, dur);
+    if (kind === "piece" || kind === "win") pieceFrame(sec, lt, dur);
     if (kind === "step") stepFrame(sec, t, lt);
     if (kind === "step" || kind === "result") counterFrame(sec, t, lt);
     if (kind === "result") {
@@ -559,10 +602,13 @@ function pageHtml(c: Combo, beats: TBeat[], total: number, impacts: [number, num
 export async function prepareDetailReel(c: Combo, onProgress: (step: string, p?: number) => void = () => undefined) {
   const dir = path.join(config.outDir, "combos", c.id.replace(/[^\w-]/g, "_"));
   fs.mkdirSync(dir, { recursive: true });
-  const script = detailScript(c);
   onProgress("Combo-Reel: Kartenbilder laden", 0.02);
+  // Siegkarte (finisher.ts) zur Renderzeit: alte gespeicherte Combos brauchen dafuer keine neuen Felder
+  const win = await loadComboWin(c);
+  const script = detailScript(c, win);
   const infos: CardInfo[] = [];
   for (const k of c.cards) infos.push(await cardInfo(k, shown(k)));
+  if (win.card && script.some((b) => b.kind === "win")) infos.push(await cardInfo(win.card, win.abilities));
 
   const voices = await synthesizeVoices(
     script.map((b) => speakable(b.say)),
@@ -572,7 +618,7 @@ export async function prepareDetailReel(c: Combo, onProgress: (step: string, p?:
   );
   const { beats, total } = timeBeats(script, voices);
   const { cues, impacts, resolveAt } = detailCues(beats, c.cards.length);
-  const html = pageHtml(c, beats, total, impacts, infos);
+  const html = pageHtml(c, beats, total, impacts, infos, win);
   return { dir, beats, total, voices, cues, resolveAt, html };
 }
 

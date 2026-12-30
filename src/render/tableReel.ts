@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { config } from "../config";
 import { Combo } from "../combos/spellbook";
+import { loadComboWin } from "../combos/finisher";
 import { Deck } from "../types";
 import { getSettings } from "../settings/appSettings";
 import { cardInfo, CardInfo } from "./detailKit";
@@ -124,7 +125,9 @@ async function buildTable(
 
 export async function buildTableComboReel(c: Combo, onProgress: (step: string, p?: number) => void = () => undefined): Promise<{ video: string; cover: string | null }> {
   const dir = path.join(config.outDir, "combos", c.id.replace(/[^\w-]/g, "_"));
-  const r = await buildTable(comboDialogue(c), dir, path.join(dir, "reel-table.mp4"), onProgress);
+  // Siegkarte (finisher.ts) zur Renderzeit: "Okay, but how do I actually win with that?"
+  const win = await loadComboWin(c);
+  const r = await buildTable(comboDialogue(c, win), dir, path.join(dir, "reel-table.mp4"), onProgress);
   console.log(`[table] combo ${c.id}: ${r.seconds.toFixed(1)} s, Mund: ${r.lipSync}`);
   return { video: r.video, cover: r.cover };
 }

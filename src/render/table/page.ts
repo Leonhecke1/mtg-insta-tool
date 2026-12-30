@@ -5,7 +5,7 @@ import { manaToWords } from "../reel";
 import { CardInfo, cardsJson, DETAIL_JS, detailCss, srcJson } from "../detailKit";
 import { loadManaFontCss } from "../manaFont";
 import { characterA, characterB, OUTLINE, PAL_A, PAL_B } from "./characters";
-import { Headline, StopInfo, StopRow, TableScript } from "./dialogue";
+import { FinisherInfo, Headline, StopInfo, StopRow, TableScript } from "./dialogue";
 import { MouthCue } from "./voices";
 
 /**
@@ -39,6 +39,7 @@ export interface TimedLine {
   gesture?: string;
   headline?: Headline;
   stop?: StopInfo;
+  finisher?: FinisherInfo;
 }
 
 /** Symbole je Art der Antwort (wie im Detail-Reel, 100x100, currentColor) */
@@ -93,7 +94,10 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
   const n = s.cards.length;
   // Kartenplaetze auf dem Spielteppich
   const gap = Math.min(170, 700 / Math.max(1, n));
-  const slots = s.cards.map((_, i) => ({ x: 540 + (i - (n - 1) / 2) * gap, y: 1222, r: ((i * 37) % 11) - 5 }));
+  // Siegkarten (+ WIN CON) kommen erst spaet dazu: die Combo-Karten bleiben mittig, die Siegkarte liegt rechts daneben
+  const fin = new Set(lines.flatMap((l) => (l.finisher ? [l.finisher.card] : [])));
+  const nBase = n - fin.size;
+  const slots = s.cards.map((_, i) => ({ x: 540 + (i - (nBase - 1) / 2) * gap, y: 1222, r: ((i * 37) % 11) - 5 }));
   const cw = Math.min(124, gap - 26);
   // absolute Mundform-Zeiten (Stimme startet 0,1 s nach Zeilenbeginn)
   const mouthAbs = lines.map((l, i) => (mouths[i] ?? []).map((c) => [+(l.start + 0.1 + c.start).toFixed(3), +(l.start + 0.1 + c.end).toFixed(3), c.value]));
@@ -134,6 +138,9 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
   .lens { background: rgba(12,8,22,.0); }
   /* How to stop it */
   .k-stop .hbig { color: #FF6B5E; }
+  /* Siegkarte (+ WIN CON): Chip ueber der grossen Karte, gehoert nicht zur Combo */
+  .wchip { position: absolute; left: 50%; top: 218px; transform: translateX(-50%); white-space: nowrap; font-size: 40px; font-weight: 900; letter-spacing: 3px; padding: 10px 28px;
+           border-radius: 14px; background: ${hi}; color: #1a1222; border: 5px solid #1a1222; box-shadow: 0 8px 0 rgba(0,0,0,.3); }
   .stopx .schip { position: absolute; left: 50%; top: 236px; transform: translateX(-50%); white-space: nowrap; font-size: 40px; font-weight: 900; letter-spacing: 3px; padding: 10px 28px;
                   border-radius: 14px; background: #E2463A; color: #fff; border: 5px solid #1a1222; box-shadow: 0 8px 0 rgba(0,0,0,.3); }
   .stopx .scw { position: absolute; left: 52px; top: 330px; width: 372px; border-radius: 20px; }
@@ -211,7 +218,9 @@ export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number,
         ? stopHtml(i, l.pop, l.stop)
         : l.pop != null
         ? `<section class="k-piece pop" data-line="${i}" data-card="${l.pop}" data-za="${POP.ZOOM_AT}" data-zd="${POP.ZOOM_DUR}" data-ha="${POP.HL_AT}" data-hd="${POP.HL_DUR}">
-        <div class="lens"><div class="cwrap"><img class="card lensimg" data-card="${l.pop}" alt=""><div class="spot"></div></div></div></section>`
+        <div class="lens"><div class="cwrap"><img class="card lensimg" data-card="${l.pop}" alt=""><div class="spot"></div></div></div>${
+          l.finisher ? `<div class="wchip">+ WIN CON</div>` : ""
+        }</section>`
         : ""
     )
     .join("")}</div>
