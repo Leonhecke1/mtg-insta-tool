@@ -8,7 +8,7 @@
 import * as THREE from "three";
 import { toon, toonMesh } from "./toon.js";
 import { makeFace, FACE, VISEME } from "./face.js";
-import { clamp01, lerp, easeInOut, easeOut, smooth01, hash, noise1, fbm, trail, trailVec } from "./util.js";
+import { clamp01, lerp, easeInOut, easeOut, smooth01, hash, noise1, fbm, trailVec, window01 } from "./util.js";
 
 const R = 0.42; // Kopfradius
 const HEAD_C = new THREE.Vector3(0, 0.98, 0.02); // Kopfmitte (lokal)
@@ -408,7 +408,12 @@ export function buildCharacters(scene, ctx) {
 
   // --- Sprechen ---
   const speakingAt = (who, t) => { const i = TL.lineAt(t), l = L[i]; if (l.who !== who) return 0; const lt = t - l.start - 0.1; return lt >= -0.05 && lt <= l.voice + 0.05 ? 1 : 0; };
-  const speakW = (who, t) => trail((x) => speakingAt(who, x), t, 0.35, 6);
+  /** 0..1, weich ein-/ausgeblendet um die Sprechzeit jeder Zeile (stetig, kein Springen) */
+  const speakW = (who, t) => {
+    let s = 0;
+    for (const l of L) if (l.who === who && t > l.start - 0.4 && t < l.start + l.voice + 0.8) s = Math.max(s, window01(t, l.start + 0.02, l.start + 0.1 + l.voice + 0.1, 0.3, 0.4));
+    return s;
+  };
 
   function mouthAt(who, t) {
     const i = TL.lineAt(t), l = L[i];
@@ -463,34 +468,54 @@ export function buildCharacters(scene, ctx) {
   const blinkAt = (who, t) => { let b = 0; for (const at of blinks[who]) { const x = (t - at) / 0.17; if (x > 0 && x < 1) b = Math.max(b, x < 0.4 ? x / 0.4 : 1 - (x - 0.4) / 0.6); } return easeInOut(b); };
 
   // --- Blickziel (Welt) ---
-  function lookTarget(who, t) {
+  /** Blickziel als Schluessel (wechselt sprunghaft); der Punkt dazu kann sich bewegen */
+  function lookKey(who, t) {
     const i = TL.lineAt(t), l = L[i], lt = t - l.start;
     const me = l.who === who;
-    const cam = ctx.camPos(t);
-    const otherHead = headWorld(other(who));
     // Austeilen: alle schauen auf die landenden Karten
-    for (const p of SPEC.plays) if (t > p.at - 0.6 && t < p.at + 0.15) return ctx.slotPos(p.card);
+    for (const p of SPEC.plays) if (t > p.at - 0.6 && t < p.at + 0.15) return "slot:" + p.card;
     if (l.pop != null) {
-      const hold = ctx.cardPos(l.pop, t);
-      if (!me) return hold;
-      return lt < 0.4 ? otherHead : lt < l.dur * 0.62 ? hold : cam;
+      if (!me) return "card:" + l.pop;
+      return lt < 0.4 ? "head:" + other(who) : lt < l.dur * 0.62 ? "card:" + l.pop : "cam";
     }
-    if (l.glow && l.glow.length) {
-      const g = ctx.slotPos(l.glow[0]);
-      return me ? (lt < 1.0 ? g : cam) : lt < 0.5 ? headWorld(l.who) : g;
-    }
+    if (l.glow && l.glow.length) return me ? (lt < 1.0 ? "slot:" + l.glow[0] : "cam") : lt < 0.5 ? "head:" + l.who : "slot:" + l.glow[0];
     if (me) {
       // kurzer Blick zur anderen Figur bei Sprecherwechsel, sonst zur Kamera (zum Zuschauer)
       const turn = i > 0 && L[i - 1].who !== who;
-      if (turn && lt < 0.55) return otherHead;
-      if (l.gesture === "think") return new THREE.Vector3(seats[who].pos.x * 0.6, 2.2, 0.5);
-      return cam;
+      if (turn && lt < 0.55) return "head:" + other(who);
+      if (l.gesture === "think") return "think";
+      return "cam";
     }
-    return headWorld(l.who);
+    return "head:" + l.who;
   }
+  function keyPoint(who, key, t) {
+    const [k, a] = key.split(":");
+    if (k === "cam") return ctx.camPos(t);
+    if (k === "head") return headWorld(a);
+    if (k === "card") return ctx.cardPos(+a, t);
+    if (k === "slot") return ctx.slotPos(+a);
+    return new THREE.Vector3(seats[who].pos.x * 0.6, 2.2, 0.5);
+  }
+  // Wechselzeitpunkte vorab (Raster 1/60 s); dazwischen wird weich uebergeblendet (reine Funktion von t)
+  const gazeSegs = { A: [], B: [] };
+  for (const who of ["A", "B"]) {
+    let last = null;
+    for (let t = 0; t <= SPEC.total + 0.5; t += 1 / 60) {
+      const k = lookKey(who, t);
+      if (k !== last) { gazeSegs[who].push({ at: t, key: k }); last = k; }
+    }
+  }
+  const GAZE_BLEND = 0.4;
   const lookSmooth = (who, t) => {
-    const v = trailVec((x) => { const p = lookTarget(who, x); return [p.x, p.y, p.z]; }, t, 0.42, 7);
-    return new THREE.Vector3(v[0], v[1], v[2]);
+    const segs = gazeSegs[who];
+    let j0 = 0;
+    for (let j = 0; j < segs.length && segs[j].at <= t - GAZE_BLEND * 2.5; j++) j0 = j;
+    const p = keyPoint(who, segs[j0].key, t).clone();
+    for (let j = j0 + 1; j < segs.length && segs[j].at <= t; j++) {
+      const w = easeInOut((t - segs[j].at) / GAZE_BLEND);
+      if (w > 0) p.lerp(keyPoint(who, segs[j].key, t), w);
+    }
+    return p;
   };
 
   /** Kopf-Drehung (lokal): [yaw, pitch, roll] und Rest fuer die Augen */
@@ -556,12 +581,14 @@ export function buildCharacters(scene, ctx) {
     const v = trailVec((x) => { const p = handTargets(who, x)[k]; return [p.x, p.y, p.z]; }, t, 0.16, 5);
     return new THREE.Vector3(v[0], v[1], v[2]);
   };
+  /** Handhaltung + Staerke (0..1, weich): "point" (Zeigefinger), "open" (gespreizt), "rest" */
   function handPose(who, t, inner) {
     const i = TL.lineAt(t), l = L[i], lt = t - l.start;
-    if (l.who !== who || !l.gesture || lt < 0.15 || lt > l.dur - 0.25) return "rest";
+    if (l.who !== who || !l.gesture) return ["rest", 0];
+    const w = easeInOut((lt - 0.1) / 0.3) * easeInOut((l.dur - 0.2 - lt) / 0.3);
     const g = l.gesture;
-    if (inner) return g === "point" || g === "tap" ? "point" : g === "think" ? "rest" : "open";
-    return g === "cheer" || g === "ask" ? "open" : "rest";
+    if (inner) return [g === "point" || g === "tap" ? "point" : g === "think" ? "rest" : "open", w];
+    return [g === "cheer" || g === "ask" ? "open" : "rest", w];
   }
 
   // --- Ausdruck ---
@@ -635,14 +662,18 @@ export function buildCharacters(scene, ctx) {
         const dirF = Tc.clone().sub(E).normalize();
         const wrist = E.clone().addScaledVector(dirF, FORE);
         placeSeg(a.fore, E, wrist);
-        const pose = handPose(who, t, inner);
+        const [pose, pw] = handPose(who, t, inner);
         a.hand.position.copy(wrist).addScaledVector(dirF, 0.06);
         // Hand zeigt in Unterarmrichtung (-y der Hand = Fingerrichtung)
         _q.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dirF);
         a.hand.quaternion.copy(_q);
-        a.finger.visible = pose === "point";
-        a.palm.scale.set(pose === "open" ? 1.12 : 1, pose === "open" ? 1.08 : 0.95, pose === "open" ? 0.8 : 1);
-        a.thumb.position.set(-a.side * (pose === "open" ? 0.07 : 0.05), pose === "open" ? -0.03 : -0.01, 0.03);
+        // Finger waechst heraus / Hand oeffnet sich weich statt umzuschalten
+        const fw = pose === "point" ? pw : 0, ow = pose === "open" ? pw : 0;
+        a.finger.visible = fw > 0.02;
+        a.finger.scale.set(1, Math.max(0.05, fw), 1);
+        a.finger.position.y = -0.06 - 0.035 * fw;
+        a.palm.scale.set(lerp(1, 1.12, ow), lerp(0.95, 1.08, ow), lerp(1, 0.8, ow));
+        a.thumb.position.set(-a.side * lerp(0.05, 0.07, ow), lerp(-0.01, -0.03, ow), 0.03);
       });
     }
   }
