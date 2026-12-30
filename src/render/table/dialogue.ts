@@ -4,6 +4,7 @@ import { analyzeDeck, cardRole, engineClaim, shortName } from "../../llm/fallbac
 import { end, lcFirst } from "../../skills/narration";
 import { NUM, trimClause } from "../comboReel";
 import { abilityGist } from "../detailKit";
+import { comboWeaknessLine, CounterplayItem, pickCounterplay } from "../../combos/counterplay";
 
 /**
  * Drehbuch fuer das Tisch-Reel: zwei Figuren am Spieltisch.
@@ -18,7 +19,7 @@ export type Speaker = "A" | "B";
 
 /** Ueberschrift im oberen Bildteil, solange keine Karte gross gezeigt wird */
 export interface Headline {
-  kind: "hook" | "needs" | "loop" | "result" | "cta" | "deck" | "plan";
+  kind: "hook" | "needs" | "loop" | "result" | "cta" | "deck" | "plan" | "stop";
   chip?: string;
   big?: string;
   lines?: string[];
@@ -36,6 +37,22 @@ export interface TableLine {
   glow?: number[];
   headline?: Headline;
   gesture?: "wait" | "point" | "tap" | "think" | "cheer" | "ask" | "present";
+  /** "How to stop it": Zielkarte (pop) mit Fadenkreuz/Symbol + bis zu 2 Antworten */
+  stop?: StopInfo;
+}
+
+export interface StopRow {
+  kind: CounterplayItem["kind"];
+  answer: string;
+  when?: string;
+  sub?: string;
+}
+export interface StopInfo {
+  /** Art der besten Antwort: removal -> Fadenkreuz, sonst Symbol */
+  kind: CounterplayItem["kind"];
+  /** Fadenkreuz nur, wenn die beste Antwort genau diese Karte entfernt */
+  crosshair: boolean;
+  rows: StopRow[];
 }
 
 /** Eine Karte im Reel: Bild + welche Faehigkeiten markiert werden */
@@ -120,6 +137,8 @@ function compactStep(s: string, nick: Map<string, string>, mentioned: Set<string
     });
   }
   if (t.length > 84) t = trimClause(t, 80);
+  // "{C}{C}" klingt vorgelesen wie "colorless colorless" -> "two colorless mana"
+  t = t.replace(/(?:\{C\}){2,}/g, (m) => `${(NUM[m.length / 3] ?? String(m.length / 3)).toLowerCase()} colorless mana`);
   return end(t);
 }
 
@@ -214,8 +233,31 @@ export function comboDialogue(c: Combo): TableScript {
   const resSay = infinite
     ? `${cap(lower)}${results[1] && /^infinite/i.test(results[1]) ? `, and ${lcFirst(results[1])}` : ""}.`
     : `Then you ${/^win/i.test(res) ? lower : `get ${lower}`}.`;
-  lines.push({ who: "A", say: infinite ? pick(["So it just never stops?", "Wait, it loops forever?"], c.id + "r") : "And that's it?", gesture: "ask" });
-  lines.push({ who: "B", say: infinite ? `Never. ${resSay}` : `That's it. ${resSay}`, gesture: "present", headline: { kind: "result", chip: "RESULT", big: infinite ? "∞" : "", lines: results.slice(0, 3) } });
+  // Konterspiel (counterplay.ts): A fragt nach der Schwachstelle, B zeigt die Zielkarte.
+  // Dafuer faellt A's Rueckfrage vor dem Ergebnis weg (Laenge ~35 s), B sagt es direkt.
+  const stops = pickCounterplay(c, 2);
+  if (!stops.length) lines.push({ who: "A", say: infinite ? pick(["So it just never stops?", "Wait, it loops forever?"], c.id + "r") : "And that's it?", gesture: "ask" });
+  const resLead = stops.length ? (infinite ? "And it never stops." : "And that's it.") : infinite ? "Never." : "That's it.";
+  lines.push({ who: "B", say: `${resLead} ${resSay}`, gesture: "present", headline: { kind: "result", chip: "RESULT", big: infinite ? "∞" : "", lines: results.slice(0, 3) } });
+  if (stops.length) {
+    const top = stops[0];
+    const target = stops.find((x) => x.card != null)?.card;
+    const rows: StopRow[] = stops.map((it) => ({
+      kind: it.kind,
+      answer: it.answer,
+      when: it.when && /^(in response|before combat|before it starts)$/.test(it.when) ? it.when : undefined,
+      sub: [it.why ?? it.hint, it.examples?.length ? `e.g. ${it.examples.slice(0, 2).join(", ")}` : ""].filter(Boolean).join(" · ") || undefined,
+    }));
+    lines.push({ who: "A", say: pick(["Okay, but how do I stop it?", "Cool. And how do I stop it?", "Okay, so how do I shut it down?"], c.id + "s"), gesture: "think", headline: { kind: "stop", chip: "HOW TO STOP IT", big: "HOW DO I\nSTOP IT?" } });
+    lines.push({
+      who: "B",
+      say: comboWeaknessLine(c, { short: true }),
+      gesture: "point",
+      ...(target != null
+        ? { pop: target, stop: { kind: top.kind, crosshair: top.kind === "removal" && top.card === target, rows } }
+        : { headline: { kind: "stop" as const, chip: "HOW TO STOP IT", lines: rows.map((r) => r.answer + (r.when ? ` ${r.when}` : "")) } }),
+    });
+  }
 
   const price = c.priceEur;
   lines.push({
