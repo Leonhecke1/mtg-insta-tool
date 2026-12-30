@@ -63,7 +63,11 @@ export function planShots(lines: TimedLine3[], total: number): Shot[] {
         // nach der Split-Einstellung einer anderen Karte: neue Karte kommt an dieselbe Stelle
         // (Kamera bleibt fast stehen), statt quer ueber die Koepfe zur Nahaufnahme zu fahren
         if (last && (last.kind === "cardSplit" || (last.kind === "cardFull" && last.card !== l.pop))) {
-          push(l.start + 0.05, "cardSplit", { card: l.pop, who: l.who }, 1.2);
+          // vorige Einstellung halten, bis die alte Karte gesunken und die neue fast an der Split-Stelle ist
+          // (cards.js hebt die direkt folgende Karte ab start-0.25 in 0.85 s); sonst ~1 s Figur ohne Karte
+          push(l.start + 0.65, "cardSplit", { card: l.pop, who: l.who }, 1.2);
+          const sp = shots[shots.length - 1];
+          if (sp.kind === "cardSplit" && sp.card === l.pop) sp.cardAt = l.start - 0.25;
           push(l.start + POP3.TEXT_AT, "cardFull", { card: l.pop }, 1.3);
         } else push(l.start + POP3.FULL_AT, "cardFull", { card: l.pop }, 1.3);
         // (keine Textfeld-Nahaufnahme mehr: cardFull zeigt immer die ganze Karte und faehrt ab TEXT_AT sanft auf ~1.15x)

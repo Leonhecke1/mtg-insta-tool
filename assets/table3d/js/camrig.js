@@ -10,7 +10,7 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
  * die Karte schwebt auf der anderen Seite vor der zuhoerenden Figur (verdeckt deren Kopf, damit
  * keine halben Gesichter am Rand stehen). Auch von cards.js benutzt, damit die Karte genau dort landet.
  */
-export const SPLIT = { fov: 32, headNdc: [0.3, 0.4], cardNdc: [-0.6, 0.38], cardDist: 4.88 };
+export const SPLIT = { fov: 32, headNdc: [0.34, 0.4], cardNdc: [-0.5, 0.38], cardDist: 4.88 };
 export function splitCam(who, e, aspect) {
   const sg = who === "A" ? -1 : 1, hx = 0.8 * sg;
   const tH = Math.tan(THREE.MathUtils.degToRad(SPLIT.fov / 2));
