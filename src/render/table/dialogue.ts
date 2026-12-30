@@ -152,7 +152,8 @@ function compactStep(s: string, nick: Map<string, string>, mentioned: Set<string
   }
   // "using the the Spiritdancer" (Kurzname nach "the"), "was dealt dealt" (Tippfehler bei Spellbook)
   t = t.replace(/\b(the|a|an|to|of|is|dealt)\s+\1\b/gi, "$1");
-  if (t.length > 84) t = trimClause(t, 80);
+  // gesprochener Schritt: lieber etwas laenger als den entscheidenden Nebensatz abschneiden
+  if (t.length > 134) t = trimClause(t, 130);
   // "{C}{C}" klingt vorgelesen wie "colorless colorless" -> "two colorless mana"
   t = t.replace(/(?:\{C\}){2,}/g, (m) => `${(NUM[m.length / 3] ?? String(m.length / 3)).toLowerCase()} colorless mana`);
   return end(t);
