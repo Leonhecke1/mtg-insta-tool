@@ -71,6 +71,25 @@ export interface DeckDetailScript {
 /** "costs 12 mana, so casting it ... makes Vial Smasher deal 12 damage" -> 12 / "12 damage" */
 const MV_WHY = /^costs (\d+) mana, so .* (deal|draw you|gain you|mill|get a bonus worth) (.+)$/;
 
+/** Kartenszenen der Commander (ruhigeres Timing, gleiche Behandlung) */
+const isCmdLabel = (l?: string) => /^(COMMANDER|PARTNER|BACKGROUND)/.test(l ?? "");
+
+/**
+ * Die Faehigkeit eines Partners/Backgrounds, die im Reel markiert wird: die erste echte
+ * Faehigkeit, nicht die Partner-Zeile selbst oder reine Schluesselwoerter.
+ */
+function partnerAbility(card: EnrichedCard): string | null {
+  const lines = (card.oracleText ?? "")
+    .split(" // ")[0]
+    .split("\n")
+    .map((l) => l.replace(/\([^)]*\)/g, "").trim())
+    .filter((l) => l.length > 12)
+    .filter((l) => !/^(Partner|Choose a Background|Friends forever|Doctor's companion)\b/i.test(l))
+    .filter((l) => !/^[A-Za-z ]+(, [A-Za-z ]+)*$/.test(l) || l.split(" ").length > 4);
+  // ausgeloeste/aktivierte Faehigkeiten erklaeren am meisten
+  return lines.find((l) => /^(When|Whenever|At the beginning)|:/.test(l)) ?? lines[0] ?? null;
+}
+
 const euros = (n: number) => (n < 1 ? `${Math.round(n * 100)} cents` : n < 10 ? `${n.toFixed(2)} euros` : `${Math.round(n)} euros`);
 
 export function deckDetailScript(deck: Deck, hookOverride?: string): DeckDetailScript {
@@ -80,8 +99,12 @@ export function deckDetailScript(deck: Deck, hookOverride?: string): DeckDetailS
   const cmdShort = cmd ? shortName(cmd.name) : a.name;
   const cards: DCard[] = [];
   if (cmd) cards.push({ card: cmd, abilities: claim.line ? [claim.line] : [] });
-  // Partner: nur in der Ueberschrift der Endkarte, keine eigene Szene (der Hook gehoert dem Engine-Commander)
-  const hookCards = [0];
+  // Partner/Background: bekommt eine eigene Szene und schlaegt im Hook mit ein (Index 1)
+  const partner = deck.commanders.find((c) => c !== cmd) ?? null;
+  const partnerLine = partner ? partnerAbility(partner) : null;
+  if (partner) cards.push({ card: partner, abilities: partnerLine ? [partnerLine] : [] });
+  const hookCards = partner ? [0, 1] : [0];
+  const partnerLabel = partner && /Choose a Background/i.test(cmd?.oracleText ?? "") ? "BACKGROUND" : "PARTNER";
 
   // Engine-Karten (ueber den Commander gefunden), sonst Synergie-Karten auffuellen
   type Key = { card: EnrichedCard; line: string | null; why: string; mech: string };
@@ -108,6 +131,16 @@ export function deckDetailScript(deck: Deck, hookOverride?: string): DeckDetailS
     if (cmdSay.length > 100) cmdSay = end(trimClause(cmdSay, 92));
   }
   beats.push({ kind: "piece", card: 0, base: 3.4, say: cmdSay ?? `${cmdShort} runs the show.`, label: "COMMANDER" });
+  if (partner) {
+    const pShort = shortName(partner.name);
+    let pSay = `${pShort} rides along as the partner.`;
+    if (partnerLine) {
+      const g = end(abilityGist(partnerLine, { name: partner.name, shortName: pShort }));
+      pSay = /^It /.test(g) ? `${pShort} ${g.slice(3)}` : `And ${pShort}: ${lcFirst(g)}`;
+      if (pSay.length > 100) pSay = end(trimClause(pSay, 92));
+    }
+    beats.push({ kind: "piece", card: 1, base: 3.0, say: pSay, label: partnerLabel });
+  }
 
   const endSay = `${end(claim.win)} All for about ${euros(a.priceEur)}. Would you build it?`;
   const keyBeats = keys.map((k, i) => {
@@ -124,8 +157,12 @@ export function deckDetailScript(deck: Deck, hookOverride?: string): DeckDetailS
     return { dc: { card: k.card, abilities: k.line ? [k.line] : [] } as DCard, say };
   });
   // Ziel 15-25 s: Kokoro spricht ~14 Zeichen/s, dazu Luft je Szene -> notfalls nur zwei Engine-Karten
-  const chars = (n: number) => [hook, beats[1].say, endSay, ...keyBeats.slice(0, n).map((k) => k.say)].join(" ").length;
-  const nKeys = keyBeats.length > 2 && chars(3) > 285 ? 2 : keyBeats.length;
+  // Mit Partner ist eine Commander-Szene mehr drin: dafuer weniger Engine-Karten
+  const fixed = beats.slice(1).map((b) => b.say);
+  const chars = (n: number) => [hook, ...fixed, endSay, ...keyBeats.slice(0, n).map((k) => k.say)].join(" ").length;
+  const budget = partner ? 330 : 285;
+  let nKeys = Math.min(keyBeats.length, partner ? 2 : 3);
+  while (nKeys > 1 && chars(nKeys) > budget) nKeys--;
   keyBeats.slice(0, nKeys).forEach((k, i) => {
     cards.push(k.dc);
     beats.push({ kind: "piece", card: cards.length - 1, base: 2.6, say: k.say, label: `ENGINE ${i + 1}/${nKeys}` });
@@ -151,7 +188,7 @@ function detailCues(beats: TBeat[], nHook: number): { cues: Cue[]; impacts: [num
         }
         break;
       case "piece": {
-        const T = b.label === "COMMANDER" ? CMD_T : KEY_T;
+        const T = isCmdLabel(b.label) ? CMD_T : KEY_T;
         cues.push({ at: b.start + 0.2, kind: "thud", gain: 0.8 });
         impacts.push([b.start + 0.2, 0.18]);
         cues.push({ at: b.start + T.za, kind: "whoosh", gain: 0.6 });
@@ -197,7 +234,7 @@ function sceneHtml(b: TBeat, s: DeckDetailScript, accent: string): string {
     }
     case "piece": {
       const dc = s.cards[b.card!];
-      const T = b.label === "COMMANDER" ? CMD_T : KEY_T;
+      const T = isCmdLabel(b.label) ? CMD_T : KEY_T;
       const panel = dc.mv
         ? `<div class="ab"><div class="cost"><span class="lbl">MANA VALUE</span><span class="cv">${manaHtml(dc.card.manaCost.split(" // ")[0])}</span><span class="pl">=</span><span>${dc.mv.value}</span></div><div class="eff"><b class="trig">${escapeHtml(dc.mv.payoff)}</b> from ${escapeHtml(cmdShort)}</div></div>`
         : dc.abilities.map(abilityHtml).join("") || `<div class="ab"><div class="eff">${escapeHtml(dc.card.typeLine)}</div></div>`;
@@ -209,14 +246,17 @@ function sceneHtml(b: TBeat, s: DeckDetailScript, accent: string): string {
       </section>`;
     }
     case "end": {
-      // Commander in der Mitte, Engine-Karten daneben
-      const shown = s.cards.map((_, i) => i).filter((i) => i !== 0 && !s.hookCards.includes(i)).slice(0, 2);
-      const order = shown.length === 2 ? [shown[0], 0, shown[1]] : shown.length === 1 ? [shown[0], 0] : [0];
+      // Commander in der Mitte, Engine-Karten daneben; mit Partner beide Commander gross in der Mitte
+      const pair = s.hookCards.length === 2;
+      const shown = s.cards.map((_, i) => i).filter((i) => i !== 0 && !s.hookCards.includes(i)).slice(0, pair ? 0 : 2);
+      const order = pair ? [0, 1] : shown.length === 2 ? [shown[0], 0, shown[1]] : shown.length === 1 ? [shown[0], 0] : [0];
+      const mains = pair ? [0, 1] : [0];
+      const step = pair ? 350 : 270;
       const mid = (order.length - 1) / 2;
       return `<section ${attrs()}>
         <div class="chip anim" data-d="0" data-y="-30">${escapeHtml(s.analysis.name.toUpperCase())}</div>
         <div class="cfan">${order
-          .map((ci, k) => `<div class="fc anim${ci === 0 ? " main" : ""}" data-d="${0.05 + k * 0.08}" data-s="0.7" style="--x:${(k - mid) * 270}px;--r:${(k - mid) * 8}deg">${cardImg(ci, "")}</div>`)
+          .map((ci, k) => `<div class="fc anim${mains.includes(ci) ? " main" : ""}" data-d="${0.05 + k * 0.08}" data-s="0.7" style="--x:${(k - mid) * step}px;--r:${(k - mid) * 8}deg">${cardImg(ci, "")}</div>`)
           .join("")}</div>
         <div class="win fit anim" data-d="0.15" data-y="30" data-max="64" data-min="36"><div>${escapeHtml(s.claim.win.replace(/\.$/, ""))}</div></div>
         <div class="burst" data-at="${PRICE_HIT}" style="top:1010px"></div>
