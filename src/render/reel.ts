@@ -7,7 +7,7 @@ import puppeteer, { Browser } from "puppeteer";
 import { config } from "../config";
 import { spawnFfmpeg, writeFrame } from "./procs";
 import { buildSoundtrack, Cue } from "./sound";
-import { audioArgs, LAND, STYLE_HTML, STYLE_JS, styleCss } from "./reelStyle";
+import { audioArgs, LAND, STYLE_HTML, STYLE_JS, styleCss, videoEncodeArgs } from "./reelStyle";
 import { Deck } from "../types";
 import { analyzeDeck, cardRole, DeckAnalysis, shortName } from "../llm/fallback";
 
@@ -704,7 +704,7 @@ export async function buildReel(deck: Deck, jobDir: string, opts: ReelOptions = 
   const spoken = voices.flatMap((v, i) => (v ? [{ file: v.file, at: beats[i].start + 0.1 }] : []));
   const args = ["-y", "-f", "image2pipe", "-framerate", String(FPS), "-c:v", "mjpeg", "-i", "-", ...audioArgs(sfxFile, musicFile, spoken, total)];
   args.push(
-    "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-r", String(FPS),
+    ...videoEncodeArgs(FPS),
     "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", out
   );
 
