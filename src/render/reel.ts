@@ -19,6 +19,10 @@ import { getSettings } from "../settings/appSettings";
 import { escapeHtml } from "./components";
 import { FONT_STACK, MANA_CIRCLE_COLORS } from "./theme";
 import { buildDeckDetailReel, deckDetailHook } from "./deckReelDetail";
+import { buildTableDeckReel, deckTableId, tableDeckHook, useTableFormat } from "./tableReel";
+
+/** Stil eines Deck-Reels ohne ausdruecklichen Stil: tableReelShare % im Tisch-Format, sonst deckReelStyle */
+const deckStyle = (deck: Deck) => (useTableFormat(deckTableId(deck)) ? "table" : getSettings().deckReelStyle);
 
 // ffmpeg-static exportiert den Pfad zur mitgelieferten ffmpeg-Binary
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -628,11 +632,12 @@ export interface ReelOptions {
   /** Untertitel auch ohne Voice-over einblenden */
   subtitles?: boolean;
   /** Stil; leer = Einstellung deckReelStyle (Standard "detail", siehe deckReelDetail.ts) */
-  style?: "classic" | "detail";
+  style?: "classic" | "detail" | "table";
 }
 
 /** Hook des Reels im eingestellten Stil (fuer Labels in der Freigabe-Queue) */
-export function reelHook(deck: Deck, hookOverride?: string, style: "classic" | "detail" = getSettings().deckReelStyle): string {
+export function reelHook(deck: Deck, hookOverride?: string, style: "classic" | "detail" | "table" = deckStyle(deck)): string {
+  if (style === "table") return tableDeckHook(deck);
   return style === "detail" ? deckDetailHook(deck, hookOverride) : reelScript(deck, hookOverride).hook;
 }
 
@@ -644,7 +649,9 @@ export function reelHook(deck: Deck, hookOverride?: string, style: "classic" | "
  */
 export async function buildReel(deck: Deck, jobDir: string, opts: ReelOptions = {}): Promise<string> {
   if (!ffmpegPath) throw new Error("ffmpeg-static binary not available on this platform");
-  if ((opts.style ?? getSettings().deckReelStyle) === "detail") return buildDeckDetailReel(deck, jobDir, { hook: opts.hook, onProgress: opts.onProgress });
+  const style = opts.style ?? deckStyle(deck);
+  if (style === "table") return buildTableDeckReel(deck, jobDir, opts.onProgress);
+  if (style === "detail") return buildDeckDetailReel(deck, jobDir, { hook: opts.hook, onProgress: opts.onProgress });
   const script = reelScript(deck, opts.hook);
   const report = opts.onProgress ?? (() => undefined);
 

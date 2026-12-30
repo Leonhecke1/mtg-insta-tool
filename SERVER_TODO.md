@@ -220,6 +220,26 @@ Erklär-Reels zu Combos im Stil „Janky Combos“: Karten einzeln, dann der Loo
   Andere männliche Stimmen zum Vergleich: `am_adam`, `am_fenrir`, `am_puck`, `bm_george` (britisch). Optional `KOKORO_SPEED` (1.0), Pfade `KOKORO_PYTHON`, `KOKORO_MODEL`, `KOKORO_VOICES` (Standard wie oben)
 - [ ] Neustart, ein Combo-Reel erzeugen, Log auf `[tts] Kokoro fehlgeschlagen` prüfen, Entwurf danach ablehnen
 
+## 8e. Neu: Tisch-Reels (zwei Figuren erklären Combo/Deck)
+
+Neues Reel-Format `table` (`src/render/tableReel.ts`, `src/render/table/*`): zwei selbst gezeichnete
+Figuren am Spieltisch, zwei Kokoro-Stimmen, Mundbewegungen aus Rhubarb Lip Sync. In den Optionen:
+„Anteil Tisch-Reels (%)" (Standard 30 %, fest je Combo bzw. Commander) oder Stil „Tisch" = immer.
+Läuft ohne GPU (Puppeteer + ffmpeg wie die anderen Reels), Rendern ~100 s für ein 30-s-Reel (Windows-Laptop).
+
+- [ ] Kokoro wie in 8d (zwei Stimmen brauchen nichts extra; `scripts/kokoro_tts.py` muss aktuell sein)
+- [ ] Optional `.env`: `TABLE_VOICE_A=af_heart` (fragt), `TABLE_VOICE_B=am_michael` (erklärt), `TABLE_SPEED=1.1`
+- [ ] Rhubarb Lip Sync (MIT) installieren — optional, ohne folgt der Mund der Lautstärke:
+  ```
+  cd /opt && sudo mkdir -p rhubarb && cd rhubarb
+  sudo curl -L -o rh.zip https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip
+  sudo unzip rh.zip && sudo rm rh.zip
+  /opt/rhubarb/Rhubarb-Lip-Sync-1.14.0-Linux/rhubarb --version
+  ```
+  `.env`: `RHUBARB_BIN=/opt/rhubarb/Rhubarb-Lip-Sync-1.14.0-Linux/rhubarb` (der Ordner `res/` muss neben der Datei bleiben)
+- [ ] Test: in den Optionen Combo-Reel-Stil „Tisch" wählen, ein Combo-Reel erzeugen, Log zeigt
+  `[table] combo …: NN s, Mund: rhubarb` (bei `amplitude` fehlt Rhubarb). Stil danach zurückstellen, Entwurf ablehnen
+
 ## 9. Nach dem Test an Leon zurückmelden
 
 - Was läuft, was nicht (mit Logzeilen, ohne Secrets)

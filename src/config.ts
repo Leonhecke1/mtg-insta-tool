@@ -69,6 +69,8 @@ export const config = {
   // Tisch-Reel (src/render/tableReel.ts): zwei Figuren, zwei Stimmen
   tableVoiceA: optional("TABLE_VOICE_A", "af_heart"), // "die Neugierige" (fragt)
   tableVoiceB: optional("TABLE_VOICE_B", "am_michael"), // "der Erklaerer"
+  // Sprechtempo im Tisch-Reel (Dialog wirkt schneller natuerlicher), Faktor auf KOKORO_SPEED
+  tableSpeed: parseFloat(optional("TABLE_SPEED", "1.1")),
   // Rhubarb Lip Sync (MIT, github.com/DanielSWolf/rhubarb-lip-sync): Mundformen aus der WAV.
   // Leer/fehlt = Mund folgt der Lautstaerke der Sprachspur
   rhubarbBin: optional("RHUBARB_BIN", ""),

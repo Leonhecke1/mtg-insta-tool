@@ -1,0 +1,462 @@
+import { escapeHtml } from "../components";
+import { FONT_STACK, MANA_CIRCLE_COLORS } from "../theme";
+import { ColorCode } from "../../types";
+import { manaToWords } from "../reel";
+import { CardInfo, cardsJson, DETAIL_JS, detailCss, srcJson } from "../detailKit";
+import { loadManaFontCss } from "../manaFont";
+import { characterA, characterB, OUTLINE, PAL_A, PAL_B } from "./characters";
+import { Headline, TableScript } from "./dialogue";
+import { MouthCue } from "./voices";
+
+/**
+ * Seite des Tisch-Reels (1080x1920). Alles deterministisch ueber window.renderAt(t):
+ * keine CSS-Animationen, keine Zufallszahlen ohne festen Startwert, keine Bibliothek.
+ *
+ * Ebenen: #cam (Szene als ein SVG: Wand, Figuren, Tisch, Karten auf dem Tisch, Arme)
+ *         -> #heads (Ueberschriften oben) -> #pops (Karte gross, Kamerafahrt + Textmarker
+ *         aus detailKit) -> #sub (Untertitel-Sprechblase der sprechenden Figur).
+ * Kamera: "nah" (Figuren gross) und "Karte" (Szene skaliert nach unten, Karte oben).
+ */
+
+const FONT = FONT_STACK.replace(/"/g, "'");
+
+/** Figuren-Positionen (Halsansatz) in Szenen-Koordinaten */
+export const POS = { A: { x: 290, y: 850 }, B: { x: 790, y: 850 } };
+/** Zeiten innerhalb einer Zeile mit grosser Karte */
+export const POP = { ZOOM_AT: 0.95, ZOOM_DUR: 0.7, HL_AT: 1.55, HL_DUR: 0.6 };
+/** Landung der ausgespielten Karten (Sekunden nach Zeilenbeginn) */
+export const PLAY_AT = (k: number) => 0.45 + k * 0.24;
+
+export interface TimedLine {
+  who: "A" | "B";
+  say: string;
+  start: number;
+  dur: number;
+  voice: number;
+  pop?: number;
+  glow?: number[];
+  play?: number[];
+  gesture?: string;
+  headline?: Headline;
+}
+
+function headlineHtml(h: Headline, i: number): string {
+  const chip = h.chip ? `<div class="hchip">${escapeHtml(h.chip)}</div>` : "";
+  // Loop: Zaehler laeuft hoch (bis zur Aufloesung)
+  if (h.kind === "loop") return `<div class="hd k-loop" data-h="${i}">${chip}<div class="lbig"><span class="lbl2">LOOPS</span><span class="ctr">1</span></div></div>`;
+  // Ergebnis: grosses Unendlich-Zeichen + bis zu 2 Ergebnisse
+  if (h.kind === "result")
+    return `<div class="hd k-result" data-h="${i}"><div class="burst"></div>${chip}<div class="inf">${h.big ? "∞" : ""}</div><div class="hlines">${(h.lines ?? [])
+      .slice(0, 2)
+      .map((l) => `<div class="hl1"><span class="fit1" data-max="46" data-min="28">${escapeHtml(l)}</span></div>`)
+      .join("")}</div></div>`;
+  const big = h.big ? `<div class="hbig fit" data-max="118" data-min="48"><div>${escapeHtml(h.big).replace(/\n/g, "<br>")}</div></div>` : "";
+  const lines = h.lines?.length
+    ? `<div class="hlines">${h.lines.map((l) => `<div class="hl1"><span class="ck">${h.kind === "result" ? "∞" : h.kind === "plan" ? "›" : "✓"}</span><span class="fit1" data-max="46" data-min="28">${escapeHtml(l)}</span></div>`).join("")}</div>`
+    : "";
+  return `<div class="hd k-${h.kind}" data-h="${i}">${chip}${big}${lines}</div>`;
+}
+
+export function tablePageHtml(s: TableScript, lines: TimedLine[], total: number, mouths: MouthCue[][], infos: CardInfo[], plays: { card: number; at: number }[]): string {
+  const colors = s.colors.filter((x) => "WUBRG".includes(x)) as ColorCode[];
+  const accent = colors.length ? MANA_CIRCLE_COLORS[colors[0]] : "#F8E7B9";
+  const hi = "#FFD84A";
+  const n = s.cards.length;
+  // Kartenplaetze auf dem Spielteppich
+  const gap = Math.min(170, 700 / Math.max(1, n));
+  const slots = s.cards.map((_, i) => ({ x: 540 + (i - (n - 1) / 2) * gap, y: 1222, r: ((i * 37) % 11) - 5 }));
+  const cw = Math.min(124, gap - 26);
+  // absolute Mundform-Zeiten (Stimme startet 0,1 s nach Zeilenbeginn)
+  const mouthAbs = lines.map((l, i) => (mouths[i] ?? []).map((c) => [+(l.start + 0.1 + c.start).toFixed(3), +(l.start + 0.1 + c.end).toFixed(3), c.value]));
+  const heads = lines.map((l) => l.headline ?? null);
+
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+  ${loadManaFontCss()}
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #1d1729; color: #fff; font-family: ${FONT}; }
+  ${detailCss(accent, hi)}
+  #cam { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform-origin: 540px 1500px; }
+  #scene { position: absolute; left: 0; top: 0; overflow: visible; }
+  #vig { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 80% 65% at 50% 50%, rgba(0,0,0,0) 55%, rgba(8,4,18,.55) 100%); }
+  /* Ueberschriften */
+  .hd { position: absolute; left: 50px; right: 50px; top: 170px; height: 320px; opacity: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .hchip { flex: none; white-space: nowrap; font-size: 36px; font-weight: 900; letter-spacing: 3px; padding: 10px 26px; border-radius: 14px; background: rgba(0,0,0,.6); border: 4px solid ${accent}; }
+  .hbig { flex: 1; width: 100%; display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 900; line-height: .98; letter-spacing: -1px;
+          color: #fff; -webkit-text-stroke: 12px #1a1222; paint-order: stroke fill; text-shadow: 0 10px 40px rgba(0,0,0,.6); overflow: hidden; }
+  .k-result .hbig, .k-hook .hbig { color: ${hi}; }
+  .hlines { width: 100%; display: flex; flex-direction: column; gap: 12px; }
+  .hl1 { display: flex; align-items: center; gap: 18px; padding: 12px 22px; border-radius: 18px; background: rgba(14,10,24,.78); border: 3px solid rgba(255,255,255,.14); }
+  .hl1 .ck { flex: none; width: 56px; height: 56px; border-radius: 50%; background: ${hi}; color: #111; font-size: 38px; font-weight: 900; display: flex; align-items: center; justify-content: center; }
+  .hl1 .fit1 { display: block; flex: 1; height: 56px; line-height: 56px; white-space: nowrap; overflow: hidden; font-weight: 800; }
+  .lbig { display: flex; align-items: baseline; gap: 24px; font-weight: 900; color: ${hi}; -webkit-text-stroke: 12px #1a1222; paint-order: stroke fill; }
+  .lbig .lbl2 { font-size: 64px; color: #fff; letter-spacing: 4px; }
+  .lbig .ctr { font-size: 170px; line-height: 1; font-variant-numeric: tabular-nums; min-width: 2ch; }
+  .k-result .hchip { display: none; }
+  .inf { font-size: 210px; line-height: .7; font-weight: 900; color: ${hi}; -webkit-text-stroke: 12px #1a1222; paint-order: stroke fill; }
+  .k-result .hlines { gap: 8px; }
+  .k-result .hl1 { justify-content: center; padding: 6px 22px; }
+  .k-result .hl1 .fit1 { flex: none; max-width: 860px; height: 50px; line-height: 50px; color: ${hi}; }
+  .burst { position: absolute; left: 50%; top: 150px; width: 1200px; height: 1200px; margin: -600px 0 0 -600px; border-radius: 50%; opacity: 0; z-index: -1;
+           background: repeating-conic-gradient(from 0deg, ${hi}aa 0deg 7deg, transparent 7deg 20deg);
+           -webkit-mask: radial-gradient(circle, transparent 12%, #000 26%, transparent 62%); mask: radial-gradient(circle, transparent 12%, #000 26%, transparent 62%); }
+  /* grosse Karte (detailKit: .lens/.cwrap/.hl/.ul/.spot) */
+  #pops { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform: translateY(-118px); }
+  .pop { position: absolute; inset: 0; opacity: 0; }
+  .lens { background: rgba(12,8,22,.0); }
+  /* Untertitel als Sprechblase */
+  #sub { position: absolute; left: 56px; right: 56px; top: 1392px; min-height: 120px; padding: 22px 34px; border-radius: 34px; background: #FFFDF6;
+         border: 6px solid ${OUTLINE}; box-shadow: 0 14px 0 rgba(0,0,0,.28); color: #241a1a; font-size: 52px; line-height: 1.16; font-weight: 900; text-align: center; opacity: 0; }
+  #sub .tail { position: absolute; top: -40px; width: 60px; height: 44px; }
+  #sub .w { color: #b9b0a6; }
+  #sub .w.on { color: #241a1a; }
+  #sub .w.now { color: var(--sp); }
+  #sub .who { position: absolute; top: -26px; padding: 4px 18px; border-radius: 12px; font-size: 26px; letter-spacing: 3px; color: #fff; border: 4px solid ${OUTLINE}; }
+</style></head><body>
+  <div id="cam"><svg id="scene" width="1080" height="1920" viewBox="0 0 1080 1920">
+    <defs>
+      <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2040"/><stop offset="1" stop-color="#4a3658"/></linearGradient>
+      <radialGradient id="lamp" cx="540" cy="760" r="760" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffcf8a" stop-opacity=".42"/><stop offset=".55" stop-color="#ff9e5e" stop-opacity=".12"/><stop offset="1" stop-color="#ff9e5e" stop-opacity="0"/></radialGradient>
+      <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9a6440"/><stop offset="1" stop-color="#6e4129"/></linearGradient>
+      <radialGradient id="mat" cx="540" cy="1250" r="560" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2f6b55"/><stop offset="1" stop-color="#1d4a3b"/></radialGradient>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2a5c"/><stop offset="1" stop-color="#5a4a8a"/></linearGradient>
+      <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="8"/></filter>
+    </defs>
+    <rect x="-420" y="-820" width="1920" height="1920" fill="url(#wall)"/>
+    <g opacity=".9">
+      <rect x="40" y="150" width="290" height="300" rx="18" fill="url(#sky)" stroke="#20182e" stroke-width="16"/>
+      <circle cx="250" cy="230" r="42" fill="#fff4cf"/><circle cx="268" cy="218" r="38" fill="#2a3566" opacity=".9"/>
+      ${[[90, 200], [140, 300], [210, 360], [300, 320], [110, 400], [180, 190]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4" fill="#fff" opacity=".8"/>`).join("")}
+      <path d="M185,150 L185,450 M40,300 L330,300" stroke="#20182e" stroke-width="12"/>
+      <rect x="760" y="170" width="270" height="250" rx="14" fill="#2c2238" stroke="#20182e" stroke-width="14"/>
+      ${["W", "U", "B", "R", "G"].map((c, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5; return `<circle cx="${895 + Math.cos(a) * 70}" cy="${295 + Math.sin(a) * 70}" r="30" fill="${MANA_CIRCLE_COLORS[c as ColorCode]}" stroke="#20182e" stroke-width="5"/>`; }).join("")}
+    </g>
+    <rect x="-420" y="560" width="1920" height="480" fill="#1f1830" opacity=".35"/>
+    <rect x="-420" y="-820" width="1920" height="1920" fill="url(#lamp)"/>
+    <g id="chrA" transform="translate(${POS.A.x},${POS.A.y})"><g class="lean">${characterA()}</g></g>
+    <g id="chrB" transform="translate(${POS.B.x},${POS.B.y})"><g class="lean">${characterB()}</g></g>
+    <ellipse cx="540" cy="1050" rx="760" ry="40" fill="#000" opacity=".35" filter="url(#soft)"/>
+    <rect x="-420" y="1032" width="1920" height="1500" fill="url(#wood)"/>
+    <rect x="-420" y="1032" width="1920" height="16" fill="#b67d55"/>
+    ${[1110, 1190, 1300, 1420, 1560].map((y, i) => `<path d="M-420,${y} C100,${y - 12 + i * 3} 700,${y + 14} 1500,${y - 4}" fill="none" stroke="#5a341f" stroke-width="4" opacity=".35"/>`).join("")}
+    <rect x="150" y="1118" width="780" height="250" rx="26" fill="url(#mat)" stroke="#173a2f" stroke-width="6"/>
+    <rect x="166" y="1134" width="748" height="218" rx="18" fill="none" stroke="#7fc2a4" stroke-width="3" opacity=".35" stroke-dasharray="14 10"/>
+    <g id="deckA"><rect x="70" y="1150" width="84" height="116" rx="8" fill="#3b2a55" stroke="${OUTLINE}" stroke-width="5"/><rect x="64" y="1142" width="84" height="116" rx="8" fill="#4d3870" stroke="${OUTLINE}" stroke-width="5"/></g>
+    <g id="d20" transform="translate(985,1200)"><path d="M0,-44 L38,-22 L38,22 L0,44 L-38,22 L-38,-22 Z" fill="#c7354a" stroke="${OUTLINE}" stroke-width="5"/><path d="M0,-44 L-22,12 L22,12 Z M-38,-22 L-22,12 M38,-22 L22,12 M-22,12 L0,44 L22,12" fill="none" stroke="#7d1d2c" stroke-width="3"/><text x="0" y="6" text-anchor="middle" font-size="20" font-weight="900" fill="#fff">20</text></g>
+    ${s.cards
+      .map(
+        (_, i) => `<g class="tc" data-i="${i}" transform="translate(${slots[i].x},${slots[i].y})" opacity="0">
+      <g class="tcin"><rect x="${-cw / 2 - 7}" y="${-cw * 0.7 - 7}" width="${cw + 14}" height="${cw * 1.4 + 14}" rx="12" fill="none" stroke="${hi}" stroke-width="8" class="glow" opacity="0"/>
+      <rect x="${-cw / 2 + 4}" y="${-cw * 0.7 + 8}" width="${cw}" height="${cw * 1.4}" rx="7" fill="#000" opacity=".35"/>
+      <image class="tci" data-src="${i}" x="${-cw / 2}" y="${-cw * 0.7}" width="${cw}" height="${cw * 1.4}" preserveAspectRatio="xMidYMid slice"/></g></g>`
+      )
+      .join("")}
+    <g id="arms"></g>
+  </svg></div>
+  <div id="vig"></div>
+  <div id="heads">${heads.map((h, i) => (h ? headlineHtml(h, i) : "")).join("")}</div>
+  <div id="pops">${lines
+    .map((l, i) =>
+      l.pop != null
+        ? `<section class="k-piece pop" data-line="${i}" data-card="${l.pop}" data-za="${POP.ZOOM_AT}" data-zd="${POP.ZOOM_DUR}" data-ha="${POP.HL_AT}" data-hd="${POP.HL_DUR}">
+        <div class="lens"><div class="cwrap"><img class="card lensimg" data-card="${l.pop}" alt=""><div class="spot"></div></div></div></section>`
+        : ""
+    )
+    .join("")}</div>
+  <div id="sub"><svg class="tail" viewBox="0 0 60 44"><path d="M6,44 L30,4 L54,44" fill="#FFFDF6" stroke="${OUTLINE}" stroke-width="6" stroke-linejoin="round"/></svg><div class="txt"></div></div>
+<script>
+  const TOTAL = ${total};
+  const BEATS = ${JSON.stringify(lines.map((l) => ({ start: l.start, dur: l.dur })))};
+  const BG_OF = BEATS.map(() => 0);
+  const LINES = ${JSON.stringify(lines.map((l) => ({ who: l.who, start: l.start, dur: l.dur, voice: l.voice, cap: manaToWords(l.say), pop: l.pop ?? null, glow: l.glow ?? [], gesture: l.gesture ?? null, head: l.headline ? l.headline.kind : null })))};
+  const MOUTH = ${JSON.stringify(mouthAbs)};
+  const PLAYS = ${JSON.stringify(plays)};
+  const SLOTS = ${JSON.stringify(slots)};
+  const CARDS = ${cardsJson(infos)};
+  const SRC = ${srcJson(infos)};
+  const ZOOM_AT = ${POP.ZOOM_AT}, ZOOM_DUR = ${POP.ZOOM_DUR}, HL_AT = ${POP.HL_AT}, HL_DUR = ${POP.HL_DUR};
+  const POS = ${JSON.stringify(POS)};
+  const PAL = { A: ${JSON.stringify(PAL_A)}, B: ${JSON.stringify(PAL_B)} };
+  const OUT = "${OUTLINE}";
+  const clamp = (x) => Math.max(0, Math.min(1, x));
+  const easeIn = (t) => t * t * t;
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+  const easeOutBack = (t) => { const c = 1.6; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+  const lerp = (a, b, k) => a + (b - a) * k;
+  ${DETAIL_JS}
+  document.querySelectorAll("image.tci").forEach((im) => im.setAttribute("href", SRC[+im.dataset.src]));
+
+  const lineAt = (t) => { for (let i = LINES.length - 1; i >= 0; i--) if (t >= LINES[i].start) return i; return 0; };
+  const hsh = (k) => { let x = Math.sin(k * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+  /** Mittelwert ueber die letzten 0,25 s: weiche Uebergaenge ohne Zustand (Bild fuer Bild reproduzierbar) */
+  const smooth = (fn, t, span = 0.25, n = 6) => { let s = 0; for (let k = 0; k < n; k++) s += fn(t - (span * k) / (n - 1)); return s / n; };
+
+  // --- Wer spricht, welche Mundform ---
+  function speakingAt(who, t) {
+    const i = lineAt(t), l = LINES[i];
+    if (l.who !== who) return 0;
+    const lt = t - l.start - 0.1;
+    return lt >= 0 && lt <= l.voice ? 1 : 0;
+  }
+  function mouthAt(who, t) {
+    const i = lineAt(t), l = LINES[i];
+    if (l.who !== who) return "X";
+    const cues = MOUTH[i];
+    if (cues && cues.length) { for (const c of cues) if (t >= c[0] && t < c[1]) return c[2]; return "X"; }
+    // ohne Stimme/Mundformen: einfache Folge, solange die Zeile laeuft
+    return speakingAt(who, t) ? ["C", "B", "D", "E", "A", "C"][Math.floor(t * 9) % 6] : "X";
+  }
+  const OPEN = { X: 0, A: 0, B: .35, C: .7, D: 1, E: .6, F: .3, G: .3, H: .6 };
+
+  /** 0..1: wie sehr eine grosse Karte gerade im Bild ist (Kamera "Karte") */
+  function popW(t) {
+    const i = lineAt(t), l = LINES[i];
+    if (l.pop == null) return 0;
+    const lt = t - l.start;
+    const nextPop = LINES[i + 1] && LINES[i + 1].pop != null;
+    return clamp((lt - 0.45) / 0.4) * (nextPop ? 1 : clamp((l.dur - lt) / 0.3));
+  }
+
+  // --- Arme: Zwei-Gelenk-IK, Ellbogen immer nach aussen ---
+  function ik(S, T, L1, L2, cx) {
+    let dx = T.x - S.x, dy = T.y - S.y, d = Math.hypot(dx, dy);
+    const dd = Math.max(Math.abs(L1 - L2) + 1, Math.min(L1 + L2 - 1, d));
+    if (d > dd) { T = { x: S.x + dx / d * dd, y: S.y + dy / d * dd }; dx = T.x - S.x; dy = T.y - S.y; }
+    d = dd;
+    const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+    const px = S.x + a * dx / d, py = S.y + a * dy / d;
+    const e1 = { x: px - h * dy / d, y: py + h * dx / d }, e2 = { x: px + h * dy / d, y: py - h * dx / d };
+    const out = Math.abs(e1.x - cx) + e1.y * .15 > Math.abs(e2.x - cx) + e2.y * .15 ? e1 : e2;
+    return { E: out, T };
+  }
+
+  /** Handziele (Szene) einer Figur zur Zeit t: [innen, aussen] */
+  function handTargets(who, t) {
+    const X = POS[who].x, inw = who === "A" ? 1 : -1;
+    const restIn = { x: X + inw * 78, y: 1112 }, restOut = { x: X - inw * 92, y: 1104 };
+    const i = lineAt(t), l = LINES[i], lt = t - l.start;
+    let gin = null, gout = null, w = 0;
+    // B spielt die Karten aus: Hand geht zum Stapel, waehrend sie fliegen
+    if (who === "B" && PLAYS.length) {
+      const a = PLAYS[0].at - 0.6, z = PLAYS[PLAYS.length - 1].at + 0.15;
+      if (t > a - 0.3 && t < z + 0.35) {
+        const k = clamp((t - (a - 0.3)) / 0.3) * clamp((z + 0.35 - t) / 0.35);
+        const flick = Math.max(0, Math.sin((t - a) * 13)) * 16;
+        return [{ x: lerp(restIn.x, X - 190, k), y: lerp(restIn.y, 1150 - flick, k) }, restOut];
+      }
+    }
+    if (l.who === who && l.gesture) {
+      w = clamp(lt / 0.32) * clamp((l.dur - lt) / 0.32);
+      const g = l.gesture, wob = Math.sin(t * 5.3) * 8;
+      if (g === "wait") { gin = { x: X + inw * 190, y: 770 + Math.sin(lt * 14) * 10 * clamp(1.2 - lt) }; }
+      else if (g === "point") { gin = { x: X + inw * 178, y: 790 + wob }; }
+      else if (g === "tap") { const gi = l.glow && l.glow.length ? l.glow[0] : null; const sl = gi != null ? SLOTS[gi] : { x: 540, y: 1222 }; gin = { x: sl.x - inw * 30, y: sl.y + 30 - Math.abs(Math.sin(lt * 6.5)) * 26 }; }
+      else if (g === "think") { gin = { x: X + inw * 26, y: 885 }; }
+      else if (g === "cheer") { const b = Math.sin(lt * 10) * 12; gin = { x: X + inw * 185, y: 615 + b }; gout = { x: X - inw * 185, y: 615 - b }; }
+      else if (g === "ask") { gin = { x: X + inw * 165, y: 975 + wob }; gout = { x: X - inw * 150, y: 975 - wob }; }
+      else if (g === "present") { gin = { x: X + inw * 215, y: 965 + wob }; }
+    }
+    const mix = (r, g) => (g ? { x: lerp(r.x, g.x, easeOut(w)), y: lerp(r.y, g.y, easeOut(w)) } : r);
+    return [mix(restIn, gin), mix(restOut, gout)];
+  }
+
+  function leanAt(who, t) {
+    const inw = who === "A" ? 1 : -1;
+    return speakingAt(who, t) * 3 * inw - popW(t) * 1.5 * inw;
+  }
+
+  const armsEl = document.getElementById("arms");
+  function armSvg(who, S, T, cx) {
+    const p = PAL[who], r = ik(S, T, 128, 138, cx), E = r.E, H = r.T;
+    const d = "M" + S.x.toFixed(1) + "," + S.y.toFixed(1) + " L" + E.x.toFixed(1) + "," + E.y.toFixed(1) + " L" + H.x.toFixed(1) + "," + H.y.toFixed(1);
+    const ang = Math.atan2(H.y - E.y, H.x - E.x), cx2 = H.x - Math.cos(ang) * 26, cy2 = H.y - Math.sin(ang) * 26;
+    const thumbA = ang + (H.x < cx ? 1 : -1) * 1.2;
+    return '<path d="' + d + '" fill="none" stroke="' + OUT + '" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<path d="' + d + '" fill="none" stroke="' + p.shirt + '" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<circle cx="' + cx2.toFixed(1) + '" cy="' + cy2.toFixed(1) + '" r="25" fill="' + p.shirtDark + '" stroke="' + OUT + '" stroke-width="5"/>' +
+      '<circle cx="' + (H.x + Math.cos(thumbA) * 26).toFixed(1) + '" cy="' + (H.y + Math.sin(thumbA) * 26).toFixed(1) + '" r="12" fill="' + p.skin + '" stroke="' + OUT + '" stroke-width="5"/>' +
+      '<circle cx="' + H.x.toFixed(1) + '" cy="' + H.y.toFixed(1) + '" r="30" fill="' + p.skin + '" stroke="' + OUT + '" stroke-width="6"/>';
+  }
+
+  // --- Figur ---
+  const chars = { A: document.getElementById("chrA"), B: document.getElementById("chrB") };
+  const eyes = { A: [...chars.A.querySelectorAll(".eye")], B: [...chars.B.querySelectorAll(".eye")] };
+  const mouthEls = { A: [...chars.A.querySelectorAll("[data-m]")], B: [...chars.B.querySelectorAll("[data-m]")] };
+  function blinkAt(who, t) {
+    const off = who === "A" ? 0.7 : 2.1;
+    for (let k = 0; k < 40; k++) {
+      const tb = off + k * 3.3 + hsh(k + (who === "A" ? 0 : 99)) * 1.6;
+      if (t >= tb && t < tb + 0.17) return 1 - Math.sin(Math.PI * (t - tb) / 0.17) * 0.94;
+      if (tb > t) break;
+    }
+    return 1;
+  }
+  /** Blick: x -1..1 (links/rechts), y (-1 = nach oben zur Karte); turn = 3/4-Drehung */
+  function gazeAt(who, t) {
+    const inw = who === "A" ? 1 : -1, i = lineAt(t), l = LINES[i];
+    const pw = popW(t);
+    let gx = inw * .85, gy = 0.1, turn = inw * .8;
+    if (l.who === who && (l.gesture === "cheer" || i === LINES.length - 1)) { gx = 0; gy = 0; turn = 0; }   // Frage an die Zuschauer: in die Kamera
+    if (l.gesture === "tap") { gy = .9; gx = inw * .4; }
+    return { gx: lerp(gx, inw * .45, pw), gy: lerp(gy, -1, pw), turn: lerp(turn, inw * .35, pw) };
+  }
+  function charFrame(who, t) {
+    const el = chars[who], X = POS[who].x, Y = POS[who].y, inw = who === "A" ? 1 : -1;
+    const lean = smooth((x) => leanAt(who, x), t, 0.35);
+    const breath = Math.sin(t * 2.1 + (who === "A" ? 0 : 1.3));
+    el.querySelector(".lean").setAttribute("transform", "rotate(" + lean.toFixed(2) + " 0 300) translate(0," + (breath * 1.6).toFixed(2) + ")");
+    const g = { gx: smooth((x) => gazeAt(who, x).gx, t, .3), gy: smooth((x) => gazeAt(who, x).gy, t, .3), turn: smooth((x) => gazeAt(who, x).turn, t, .4) };
+    const spk = speakingAt(who, t), m = mouthAt(who, t), open = OPEN[m] || 0;
+    // Kopf: beim Sprechen lebhaft, beim Zuhoeren gelegentlich nicken
+    const other = who === "A" ? "B" : "A";
+    const listen = speakingAt(other, t);
+    const nod = listen ? Math.max(0, Math.sin(t * 4.2 + (who === "A" ? 0 : 2))) * Math.max(0, Math.sin(t * 0.9)) : 0;
+    const rot = spk ? Math.sin(t * 3.1) * 2.6 + Math.sin(t * 7.3) * 1.1 + inw * 2 : inw * 1.5 + Math.sin(t * 0.8) * 1.2;
+    const hy = breath * 2.5 + nod * 9 - open * 3 + g.gy * 6;
+    el.querySelector(".head").setAttribute("transform", "rotate(" + rot.toFixed(2) + " 0 -30) translate(" + (g.turn * 6).toFixed(1) + "," + hy.toFixed(1) + ")");
+    el.querySelector(".feat").setAttribute("transform", "translate(" + (g.turn * 16).toFixed(1) + "," + (g.gy * 6).toFixed(1) + ")");
+    const fh = el.querySelector(".fronthair");
+    if (fh) fh.setAttribute("transform", "translate(" + (g.turn * 7).toFixed(1) + ",0)");
+    const ears = el.querySelector(".ears");
+    if (ears) ears.setAttribute("transform", "translate(" + (-g.turn * 5).toFixed(1) + ",0)");
+    // Augenbrauen: Staunen am Zeilenanfang (Fragen), sonst mit der Stimme
+    const i = lineAt(t), l = LINES[i], lt = t - l.start;
+    const surprise = l.who === who && (l.gesture === "wait" || l.gesture === "ask" || l.gesture === "cheer") ? clamp(lt / .15) * clamp((1.4 - lt) / .4) : 0;
+    const think = l.who === who && l.gesture === "think" ? 1 : 0;
+    const by = -surprise * 12 - open * 4 - (popW(t) > .5 ? 5 : 0);
+    el.querySelector(".brows").setAttribute("transform", "translate(0," + by.toFixed(1) + ")" + (think ? " rotate(" + (inw * -4) + " 0 -200)" : ""));
+    const s = blinkAt(who, t) * (1 + surprise * .12);
+    eyes[who].forEach((e) => {
+      const cx = +e.dataset.cx, cy = +e.dataset.cy;
+      e.setAttribute("transform", "translate(" + cx + "," + cy + ") scale(1," + s.toFixed(3) + ") translate(" + -cx + "," + -cy + ")");
+      e.querySelector(".iris").setAttribute("transform", "translate(" + (g.gx * 8).toFixed(1) + "," + (g.gy * 7).toFixed(1) + ")");
+    });
+    mouthEls[who].forEach((mm) => { mm.style.display = mm.dataset.m === m ? "" : "none"; });
+    // Schultern (mit dem Oberkoerper gedreht) -> Arme
+    const rad = lean * Math.PI / 180, sw = who === "A" ? 122 : 136;
+    const sh = (sx) => { const lx = sx, ly = 70 - 300; return { x: X + lx * Math.cos(rad) - ly * Math.sin(rad), y: Y + 300 + lx * Math.sin(rad) + ly * Math.cos(rad) + breath * 1.6 }; };
+    const [tin, tout] = [0, 1].map((k) => ({ x: smooth((x) => handTargets(who, x)[k].x, t, .12, 4), y: smooth((x) => handTargets(who, x)[k].y, t, .12, 4) }));
+    return armSvg(who, sh(inw * sw), tin, X) + armSvg(who, sh(-inw * sw), tout, X);
+  }
+
+  // --- Karten auf dem Tisch ---
+  const tcs = [...document.querySelectorAll(".tc")];
+  function tableFrame(t) {
+    const i = lineAt(t), l = LINES[i], lt = t - l.start;
+    tcs.forEach((el, k) => {
+      const pl = PLAYS.find((p) => p.card === k);
+      const sl = SLOTS[k];
+      if (!pl || t < pl.at - 0.36) { el.setAttribute("opacity", "0"); return; }
+      const p = clamp((t - (pl.at - 0.36)) / 0.36), e = easeOut(p);
+      const fx = POS.B.x - 190, fy = 1140;
+      const x = lerp(fx, sl.x, e), y = lerp(fy, sl.y, e) - Math.sin(Math.PI * p) * 90;
+      const r = lerp(-25, sl.r, e), sc = lerp(1.2, 1, e) * (p >= 1 ? 1 + .06 * Math.exp(-(t - pl.at) * 12) : 1);
+      const glowOn = l.glow && l.glow.includes(k) && l.pop == null;
+      const lift = glowOn ? clamp(lt / .2) * clamp((l.dur - lt) / .2) : 0;
+      const popped = l.pop === k ? clamp((lt - .05) / .15) * clamp((l.dur - lt) / .2) : 0;
+      el.setAttribute("opacity", String(1 - popped * .85));
+      el.setAttribute("transform", "translate(" + x.toFixed(1) + "," + (y - lift * 14).toFixed(1) + ") rotate(" + r.toFixed(2) + ") scale(" + (sc * (1 + lift * .14)).toFixed(3) + ")");
+      el.querySelector(".glow").setAttribute("opacity", String(lift));
+    });
+  }
+
+  // --- Ueberschriften ---
+  const headEls = [...document.querySelectorAll(".hd")];
+  const loopLine = LINES.find((l) => l.glow && l.glow.length), resLine = LINES.find((l) => l.head === "result");
+  const LOOP_A = loopLine ? loopLine.start : 0, LOOP_Z = resLine ? resLine.start + .35 : TOTAL;
+  function headsFrame(t) {
+    const i = lineAt(t), l = LINES[i];
+    let hi = -1;
+    if (l.pop == null) for (let k = i; k >= 0; k--) { if (LINES[k].pop != null) break; if (LINES[k].head) { hi = k; break; } }
+    headEls.forEach((el) => {
+      const k = +el.dataset.h;
+      if (k !== hi) { el.style.opacity = "0"; return; }
+      const lt = t - LINES[k].start;
+      const out = i === k ? clamp((LINES[k].dur - lt) / .2) : 1;
+      const nextPop = LINES[i + 1] && LINES[i + 1].pop != null && i + 1 > k && t > LINES[i].start + LINES[i].dur - .2;
+      el.style.opacity = String(clamp(lt / .12) * (nextPop ? out : 1));
+      const sc = .7 + .3 * easeOutBack(clamp(lt / .4));
+      el.style.transform = "scale(" + sc.toFixed(3) + ")";
+      const inf = el.querySelector(".inf");
+      if (inf) { const d = lt - .35; inf.style.opacity = d < 0 ? "0" : "1"; inf.style.transform = d < 0 ? "scale(2.5)" : "scale(" + (1 + 1.2 * Math.exp(-d * 9)).toFixed(3) + ") rotate(" + (Math.sin(t * 1.3) * 3).toFixed(2) + "deg)"; }
+      const ctr = el.querySelector(".ctr");
+      if (ctr) { const p = clamp((t - LOOP_A) / Math.max(1, LOOP_Z - LOOP_A)); const v = String(Math.floor(Math.pow(p, 2.2) * 40) + 1); if (ctr.textContent !== v) ctr.textContent = v; }
+      const burst = el.querySelector(".burst");
+      if (burst) { const d = lt - .35; burst.style.opacity = d < 0 ? "0" : String(.55 * Math.exp(-d * 2.2)); burst.style.transform = "scale(" + (.4 + 1.2 * easeOut(clamp(d / .6))) + ") rotate(" + d * 25 + "deg)"; }
+    });
+  }
+
+  // --- Untertitel ---
+  const subEl = document.getElementById("sub"), subTxt = subEl.querySelector(".txt"), tailEl = subEl.querySelector(".tail");
+  const chunked = LINES.map((l) => {
+    // gleich lange Stuecke (hoechstens ~50 Zeichen = 2 Zeilen), bevorzugt nach Satzzeichen
+    const words = l.cap.split(/\\s+/).filter(Boolean), chunks = [];
+    const len = words.join(" ").length, nCh = Math.max(1, Math.ceil(len / 50)), target = len / nCh;
+    let cur = [];
+    words.forEach((w, k) => {
+      cur.push(w);
+      const cl = cur.join(" ").length, left = words.slice(k + 1).join(" ").length;
+      if (left > 0 && chunks.length < nCh - 1 && (cl >= target - 4 || (/[.,?!]$/.test(w) && cl >= target * .6 && left <= 50))) { chunks.push(cur); cur = []; }
+    });
+    if (cur.length) chunks.push(cur);
+    const totalC = words.reduce((n, w) => n + w.length + 1, 0) || 1;
+    const span = l.voice > 0 ? l.voice : l.dur - .3;
+    let at = l.start + .1;
+    return chunks.map((ws) => ws.map((w) => { const a = at; at += span * (w.length + 1) / totalC; return { w, a, z: at }; }));
+  });
+  let lastSub = "";
+  function subFrame(t) {
+    const i = lineAt(t), l = LINES[i], lt = t - l.start;
+    const ch = chunked[i];
+    let c = ch.findIndex((ws) => t < ws[ws.length - 1].z);
+    if (c < 0) c = ch.length - 1;
+    const ws = ch[c] || [];
+    const html = ws.map((x) => '<span class="w' + (t >= x.a ? " on" : "") + (t >= x.a && t < x.z ? " now" : "") + '">' + x.w.replace(/[<&]/g, "") + "</span>").join(" ");
+    if (html !== lastSub) { subTxt.innerHTML = html; lastSub = html; }
+    const col = l.who === "A" ? PAL.A.shirtDark : PAL.B.shirtDark;
+    subEl.style.setProperty("--sp", col);
+    subEl.style.borderColor = OUT;
+    subEl.style.opacity = "1";
+    // kleiner Hupfer, wenn die andere Figur zu sprechen beginnt
+    const turnStart = i > 0 && LINES[i - 1].who !== l.who ? lt : 9;
+    const pop = i === 0 ? .9 + .1 * easeOutBack(clamp(lt / .25)) : 1 - .06 * Math.exp(-turnStart * 14) * (turnStart < .5 ? 1 : 0);
+    subEl.style.transform = "scale(" + pop.toFixed(3) + ")";
+    // Spitze zeigt auf die sprechende Figur (Bildschirmkoordinaten)
+    const sp = camPoint(POS[l.who].x, 1000, t);
+    tailEl.style.left = Math.max(30, Math.min(908, sp.x - 56 - 30)) + "px";
+    subEl.style.boxShadow = "0 14px 0 rgba(0,0,0,.28), inset 0 -10px 0 " + (l.who === "A" ? PAL.A.shirt : PAL.B.shirt) + "55";
+  }
+
+  // --- Kamera ---
+  const camEl = document.getElementById("cam");
+  function camState(t) {
+    const pw = smooth(popW, t, .3);
+    const i = lineAt(t);
+    const bias = smooth((x) => (LINES[lineAt(x)].who === "A" ? 22 : -22), t, .5) * (1 - pw);
+    const s = (1 - .3 * pw) * (1 + .012 * Math.sin(t * .37));
+    let sx = Math.sin(t * .9) * 4 + bias, sy = Math.cos(t * .7) * 3;
+    // Aufprall beim Ergebnis
+    LINES.forEach((l) => { if (l.head === "result") { const d = t - l.start - .35; if (d > 0 && d < .5) { const a = 22 * Math.exp(-d * 9); sx += Math.sin(d * 95) * a; sy += Math.cos(d * 77) * a * .7; } } });
+    // Hook: kurzer Push-in
+    const punch = 1 + .05 * (1 - easeOut(clamp(t / .5)));
+    return { s: s * punch, sx, sy };
+  }
+  function camPoint(x, y, t) { const c = camState(t); return { x: 540 + (x - 540) * c.s + c.sx, y: 1500 + (y - 1500) * c.s + c.sy }; }
+
+  const popSecs = [...document.querySelectorAll(".pop")];
+  window.renderAt = (t) => {
+    const c = camState(t);
+    camEl.style.transform = "translate(" + c.sx.toFixed(1) + "px," + c.sy.toFixed(1) + "px) scale(" + c.s.toFixed(4) + ")";
+    armsEl.innerHTML = charFrame("A", t) + charFrame("B", t);
+    tableFrame(t);
+    headsFrame(t);
+    popSecs.forEach((sec) => {
+      const l = LINES[+sec.dataset.line], lt = t - l.start;
+      if (lt < 0 || lt > l.dur) { sec.style.opacity = "0"; return; }
+      sec.style.opacity = String(clamp((l.dur - lt) / .22));
+      pieceFrame(sec, lt, l.dur);
+    });
+    subFrame(t);
+  };
+  window.assetsReady = async () => { await detailReady(); };
+</script></body></html>`;
+}

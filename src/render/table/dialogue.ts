@@ -118,13 +118,15 @@ function compactStep(s: string, nick: Map<string, string>, mentioned: Set<string
       return acc + (acc === "" && use.startsWith("the ") ? cap(use) : use) + part;
     });
   }
-  if (t.length > 72) t = trimClause(t, 68);
+  if (t.length > 84) t = trimClause(t, 80);
   return end(t);
 }
 
 /** Das griffigste Ergebnis (Sieg, Schaden, Mana ...), kurz genug fuer die Ueberschrift */
 function bestResults(c: Combo): string[] {
-  const rs = byRank(c.results.filter((r) => r.length <= 40));
+  // Abkuerzungen (ETB/LTB) klingen vorgelesen schlecht -> nach hinten
+  const acr = (r: string) => (/\b(ETB|LTB)\b/.test(r) ? 1 : 0);
+  const rs = byRank(c.results.filter((r) => r.length <= 40)).sort((a, b) => acr(a) - acr(b));
   return rs.length ? rs : [trimClause(c.results[0] ?? "Something wild", 40)];
 }
 
@@ -198,18 +200,18 @@ export function comboDialogue(c: Combo): TableScript {
       popped.add(actor);
     } else {
       line.gesture = "tap";
-      line.headline = { kind: "loop", chip: `THE LOOP · STEP ${i + 1}/${steps.length}`, big: "" };
+      line.headline = { kind: "loop", chip: "THE LOOP", big: "LOOP" };
     }
     lines.push(line);
     // nach dem zweiten Schritt fragt A kurz nach (Gespraech statt Vortrag)
-    if (i === 1 && steps.length >= 3) lines.push({ who: "A", say: pick(["Okay. Then what?", "And then?", "Okay, keep going."], c.id), gesture: "think", headline: { kind: "loop", chip: "THE LOOP", big: "" } });
+    if (i === 1 && steps.length >= 3) lines.push({ who: "A", say: pick(["Okay. Then what?", "And then?", "Okay, keep going."], c.id), gesture: "think", headline: { kind: "loop", chip: "THE LOOP", big: "LOOP" } });
   });
   // Karten, die in keinem Schritt aufgeklappt wurden, zeigt B in der Aufloesung nicht mehr -
   // sie liegen aber vom Hook an auf dem Tisch.
 
-  const repeat = c.steps.some((s) => /^repeat/i.test(s.trim()));
+  
   const resSay = infinite
-    ? `${repeat ? "Repeat. " : ""}${cap(lower)}${results[1] && /^infinite/i.test(results[1]) ? `, and ${lcFirst(results[1])}` : ""}.`
+    ? `${cap(lower)}${results[1] && /^infinite/i.test(results[1]) ? `, and ${lcFirst(results[1])}` : ""}.`
     : `Then you ${/^win/i.test(res) ? lower : `get ${lower}`}.`;
   lines.push({ who: "A", say: infinite ? pick(["So it just never stops?", "Wait, it loops forever?"], c.id + "r") : "And that's it?", gesture: "ask" });
   lines.push({ who: "B", say: infinite ? `Never. ${resSay}` : `That's it. ${resSay}`, gesture: "present", headline: { kind: "result", chip: "RESULT", big: infinite ? "∞" : "", lines: results.slice(0, 3) } });
@@ -221,7 +223,30 @@ export function comboDialogue(c: Combo): TableScript {
     gesture: "cheer",
     headline: { kind: "cta", chip: price != null ? `WHOLE COMBO ≈ €${price.toFixed(2)}` : "", big: "Would you\nrun this?" },
   });
-  return { lines, cards: comboCards(c), colors: c.identity.split("").filter((x) => "WUBRG".includes(x)), priceEur: price };
+  return { lines: fitBudget(lines), cards: comboCards(c), colors: c.identity.split("").filter((x) => "WUBRG".includes(x)), priceEur: price };
+}
+
+/** Sprechtext insgesamt (Zeichen); ~14 Zeichen/s bei Kokoro mit TABLE_SPEED 1.1 */
+const spoken = (lines: TableLine[]) => lines.reduce((n, l) => n + l.say.length + 8, 0);
+const BUDGET = 540; // ~32-35 s mit Pausen und Kartenzoom (TABLE_SPEED 1.1)
+/** Loop-Schritte fallen erst weg, wenn es deutlich zu lang wird (sonst fehlt ein Glied der Kette) */
+const HARD = 640;
+
+/**
+ * Zu lang? Erst Fuellsel kuerzen ("Yep. ", "Watch. "), dann kurze Zwischenfragen von A
+ * mitten im Loop streichen, zuletzt Loop-Schritte ohne eigene Karte (die nichts aufklappen).
+ */
+function fitBudget(lines: TableLine[]): TableLine[] {
+  let out = lines.map((l) => ({ ...l }));
+  if (spoken(out) > BUDGET) out.forEach((l) => (l.say = l.say.replace(/^(Yep|Watch)\. /, "")));
+  const removable = (l: TableLine, i: number) => i > 0 && i < out.length - 3 && l.who === "A" && l.headline?.kind === "loop";
+  while (spoken(out) > BUDGET && out.some(removable)) out = out.filter((l, i) => !(removable(l, i) && out.findIndex(removable) === i));
+  const plainStep = (l: TableLine, i: number) => l.who === "B" && l.pop == null && l.headline?.kind === "loop" && i < out.length - 3;
+  while (spoken(out) > HARD && out.some(plainStep)) {
+    const k = out.findIndex(plainStep);
+    out = out.filter((_, i) => i !== k);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -256,8 +281,16 @@ function paraFor(c: EnrichedCard, why: string): string[] {
 function abilitySay(ab: string, c: EnrichedCard, max: number): string {
   const nm = shortName(c.name);
   let t = ab.replace(/\([^)]*\)/g, "").replace(/^[A-Z][A-Za-z' ]{2,25} — /, "").trim();
-  t = t.split(c.name).join("it").split(nm).join("it");
+  // Kartentext nennt oft nur den Anfang des Namens ("Vial Smasher" fuer "Vial Smasher the Fierce")
+  const two = nm.split(/\s+/).slice(0, 2).join(" ");
+  t = t.split(c.name).join("it").split(nm).join("it").split(two).join("it").replace(/\bthis creature\b/g, "it");
+  // Fuellsel, das vorgelesen nur Zeit kostet
+  t = t.replace(/ or (a|any) planeswalker (that player|they) controls?/g, "").replace(/([.!?]\s+)it\b/g, "$1It");
+  // ganzer Text, wenn er kurz genug ist (zwei kurze Saetze gehoeren oft zusammen), sonst erster Satz
+  const all = t.replace(/[.!?]$/, "");
+  if (all.length <= max) return all;
   const first = t.split(/(?<=[.!?])\s+/)[0].replace(/[.!?]$/, "");
+  if (first.length < max * 0.6) return trimClause(all, max - 4);
   return first.length <= max ? first : trimClause(first, max - 4);
 }
 
@@ -305,8 +338,8 @@ export function deckDialogue(deck: Deck): TableScript {
   const question = (a.archetypeId && DECK_QUESTION[a.archetypeId]) || "win so many games";
   const hook = pick(
     [
-      { say: `Wait, how does this deck ${question}?`, big: `HOW DOES IT\n${question.toUpperCase()}?` },
-      { say: `Hold on. This whole deck is only ${price} euros?`, big: `€${price}\nTHE WHOLE DECK` },
+      { say: `Wait, how does this deck ${question}?`, big: `HOW DOES IT\n${question.toUpperCase()}?`, price: false },
+      { say: `Hold on. This whole deck is only ${price} euros?`, big: `€${price}\nTHE WHOLE DECK`, price: true },
     ],
     seed
   );
@@ -315,16 +348,16 @@ export function deckDialogue(deck: Deck): TableScript {
     say: hook.say,
     gesture: "wait",
     play: cards.map((_, i) => i),
-    headline: { kind: "hook", chip: `${a.combo.toUpperCase()} · ${a.style.toUpperCase()}`.slice(0, 40), big: hook.big },
+    headline: { kind: "hook", chip: (`${a.combo} · ${a.style}`.length <= 32 ? `${a.combo} · ${a.style}` : `${a.combo} commander deck`).toUpperCase(), big: hook.big },
   });
 
   const names = deck.commanders.map((c) => shortName(c.name));
   const meet = `Meet ${names.join(" and ")}.`;
-  const ab = cmdPara ? abilitySay(cmdPara, cmd, 95) : "";
+  const ab = cmdPara ? abilitySay(cmdPara, cmd, 140) : "";
   lines.push({ who: "B", say: ab ? `${meet} ${end(cap(ab))}` : `${meet} A ${a.combo} ${a.style} commander.`, pop: 0, gesture: "point" });
 
   if (keyIdx.length) {
-    lines.push({ who: "A", say: pick(["Okay, but what actually wins?", "Cool. So what's the engine?", "And what makes it tick?"], seed), gesture: "think", headline: { kind: "plan", chip: "THE GAME PLAN", lines: a.steps } });
+    lines.push({ who: "A", say: pick(["Okay, but what actually wins?", "Cool. So what's the engine?", "And what makes it tick?"], seed), gesture: "think", headline: { kind: "plan", chip: "THE GAME PLAN", lines: a.steps.map((x) => x.replace(/\bbigspells\b/g, "big spells")) } });
     keyIdx.forEach((ci, i) => {
       const k = picked[i];
       let why = whyOf(k);
@@ -337,7 +370,8 @@ export function deckDialogue(deck: Deck): TableScript {
   const priciest = a.priciest && a.priciest.priceEur >= 5 ? a.priciest : null;
   lines.push({
     who: "A",
-    say: `All that for ${price} euros? What would you swap first?`,
+    // Preis-Hook schon gefragt -> nicht wiederholen
+    say: hook.price ? "Okay, I'm building this. What would you swap first?" : `All that for ${price} euros? What would you swap first?`,
     gesture: "cheer",
     headline: {
       kind: "cta",
@@ -345,5 +379,5 @@ export function deckDialogue(deck: Deck): TableScript {
       big: `€${price}\nWhat would\nyou swap?`,
     },
   });
-  return { lines, cards, colors: deck.colorIdentity, priceEur: a.priceEur };
+  return { lines: fitBudget(lines), cards, colors: deck.colorIdentity, priceEur: a.priceEur };
 }
