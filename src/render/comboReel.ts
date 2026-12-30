@@ -6,6 +6,7 @@ import { config } from "../config";
 import { spawnFfmpeg, writeFrame } from "./procs";
 import { Combo, comboCountLabel, comboPieceCount, comboPlacementText, comboRequirementLines, comboRequirementText } from "../combos/spellbook";
 import { comboCounterplayCaption, comboCounterplayLines, comboWeaknessLine } from "../combos/counterplay";
+import { ComboWin, comboWinCaption, comboWinTail, loadComboWin } from "../combos/finisher";
 import { escapeHtml } from "./components";
 import { FONT_STACK, MANA_CIRCLE_COLORS } from "./theme";
 import { ColorCode } from "../types";
@@ -44,7 +45,7 @@ const H = 1920;
 const FPS = 30;
 const FONT = FONT_STACK.replace(/"/g, "'");
 
-type Kind = "hook" | "piece" | "need" | "step" | "result" | "stop" | "price" | "cta";
+type Kind = "hook" | "piece" | "need" | "step" | "result" | "win" | "stop" | "price" | "cta";
 interface Beat {
   kind: Kind;
   base: number;
@@ -95,6 +96,7 @@ function soundCues(beats: TimedBeat[], ncards: number): { cues: Cue[]; impacts: 
         cues.push({ at: b.start + 0.05, kind: "sparkle", gain: 0.6 });
         break;
       case "piece":
+      case "win":
         cues.push({ at: b.start + 0.05 + LAND, kind: "thud" });
         impacts.push([b.start + 0.05 + LAND, 0.25]);
         break;
@@ -199,7 +201,7 @@ function needBeat(c: Combo): Beat | null {
   return { kind: "need", base: 3, say: (said.length ? said : [`You also need ${lcFirst(lines[0])}.`]).slice(0, 3).join(" "), lines };
 }
 
-export function comboScript(c: Combo): { beats: Beat[]; hookScreen: string } {
+export function comboScript(c: Combo, win?: ComboWin): { beats: Beat[]; hookScreen: string } {
   const n = c.cards.length;
   // ehrlich zaehlen: benannte Karten + frei waehlbare Zusatzkarten
   const { flexible, total } = comboPieceCount(c);
@@ -278,6 +280,9 @@ export function comboScript(c: Combo): { beats: Beat[]; hookScreen: string } {
     const lead = ["So here's the loop. First,", "Then", "After that,"][i] ?? "Then";
     beats.push({ kind: "step", step: i, card: cardIdx >= 0 ? cardIdx : undefined, base: 2.8, say: end(`${lead} ${asYouClause(spokenStep(shorten(s)))}`), text: short });
   });
+  // Wie gewinnt man? (finisher.ts) Siegkarte als eigene Szene, sonst ein Nachsatz zum Ergebnis
+  const fin = win?.info.kind === "finisher" ? win.info.finisher : null;
+  const tail = !win ? "" : fin ? (win.card ? "" : `To actually win, add ${fin.card}.`) : comboWinTail(win.info, res);
   beats.push({
     kind: "result",
     base: 3,
@@ -286,11 +291,16 @@ export function comboScript(c: Combo): { beats: Beat[]; hookScreen: string } {
       const r = lower.length > 90 ? trimClause(lower, 90) : lower;
       // Ergebnis als Befehl ("put all lands ...") vs. als Ding ("infinite mana")
       // Voraussetzungen stehen jetzt in der eigenen Szene "YOU ALSO NEED"
-      return startsWithVerb(r)
+      const said = startsWithVerb(r)
         ? `${repeat ? "Now just keep repeating that, and it lets you" : "And that lets you"} ${r}.`
         : `${repeat ? "Now just keep repeating that, and you end up with" : "And that leaves you with"} ${r}.`;
+      return tail ? `${said} ${tail}` : said;
     })(),
   });
+  if (fin && win?.card) {
+    const name = win.card.name.includes(",") ? win.card.shortName : win.card.name;
+    beats.push({ kind: "win", base: 3, say: `But how do you actually win? Add ${name}: ${fin.how}.` });
+  }
   // Konterspiel: wie man die Combo stoppt (counterplay.ts)
   const stop = comboCounterplayLines(c, 3).map((l) => trimClause(l, 80));
   if (stop.length) beats.push({ kind: "stop", base: 3, say: comboWeaknessLine(c), lines: stop });
@@ -313,7 +323,7 @@ export function comboScript(c: Combo): { beats: Beat[]; hookScreen: string } {
   return { beats, hookScreen };
 }
 
-function sceneHtml(b: TimedBeat, c: Combo, hookScreen: string): string {
+function sceneHtml(b: TimedBeat, c: Combo, hookScreen: string, win?: ComboWin): string {
   const attrs = `class="beat" data-start="${b.start}" data-dur="${b.dur}"`;
   const card = (url: string | undefined, cls: string, extra = "") => (url ? `<img class="card ${cls}" src="${escapeHtml(url)}" ${extra} alt="">` : "");
   switch (b.kind) {
@@ -344,6 +354,12 @@ function sceneHtml(b: TimedBeat, c: Combo, hookScreen: string): string {
         <div class="need">${(b.lines ?? []).map((l, i) => `<div class="anim${i < (c.requires ?? []).length ? " pick" : ""}" data-d="${0.1 + i * 0.15}" data-y="40">${escapeHtml(l)}</div>`).join("")}</div>
       </section>`;
     }
+    case "win":
+      // Siegkarte: gehoert nicht zur Combo, darum eigener Chip statt "HOW IT WORKS · i/n"
+      return `<section ${attrs}>
+        <div class="chip anim win" data-d="0" data-y="-30">+ WIN CON</div>
+        <div class="center anim" data-d="0.05" data-s="0.9" data-y="60">${card(win?.card?.image, "hero")}</div>
+      </section>`;
     case "stop":
       return `<section ${attrs}>
         <div class="chip anim" data-d="0" data-y="-30">HOW TO STOP IT</div>
@@ -387,7 +403,7 @@ function sceneHtml(b: TimedBeat, c: Combo, hookScreen: string): string {
   }
 }
 
-function pageHtml(c: Combo, beats: TimedBeat[], total: number, hookScreen: string, impacts: [number, number][]): string {
+function pageHtml(c: Combo, beats: TimedBeat[], total: number, hookScreen: string, impacts: [number, number][], win?: ComboWin): string {
   const colors = c.identity.split("").filter((x) => "WUBRG".includes(x)) as ColorCode[];
   const accent = colors.length ? MANA_CIRCLE_COLORS[colors[0]] : "#F8E7B9";
   const bg = c.cards[0]?.art ?? c.cards[0]?.image ?? "";
@@ -423,11 +439,12 @@ function pageHtml(c: Combo, beats: TimedBeat[], total: number, hookScreen: strin
   .need div { font-size: 56px; line-height: 1.15; font-weight: 800; text-align: center; text-shadow: 0 8px 40px rgba(0,0,0,.7);
               padding: 26px 34px; border-radius: 28px; background: rgba(0,0,0,.45); border: 3px solid rgba(255,255,255,.18); }
   .need div.pick { color: #1F1D18; background: ${accent}; border-color: ${accent}; font-weight: 900; }
+  .chip.win { background: ${accent}; color: #1F1D18; }
   .pill { position: absolute; left: 0; right: 0; top: 1060px; margin: 0 auto; width: fit-content; font-size: 50px; font-weight: 900; color: #1F1D18; background: ${accent}; padding: 20px 40px; border-radius: 999px; }
 </style></head><body>
   <div id="bg"></div><div id="shade"></div>
   <div id="stage">
-    ${beats.map((b) => sceneHtml(b, c, hookScreen)).join("\n")}
+    ${beats.map((b) => sceneHtml(b, c, hookScreen, win)).join("\n")}
   </div>
   ${STYLE_HTML}
 <script>
@@ -571,7 +588,9 @@ export async function buildComboReel(
   if (style === "detail") return buildDetailComboReel(c, onProgress);
   const dir = path.join(config.outDir, "combos", c.id.replace(/[^\w-]/g, "_"));
   fs.mkdirSync(dir, { recursive: true });
-  const { beats: script, hookScreen } = comboScript(c);
+  // Siegkarte zur Renderzeit (finisher.ts), auch fuer alte gespeicherte Combos
+  const win = await loadComboWin(c);
+  const { beats: script, hookScreen } = comboScript(c, win);
 
   const voices = await synthesizeVoices(
     script.map((b) => speakable(b.say)),
@@ -584,7 +603,7 @@ export async function buildComboReel(
   return renderComboVideo({
     dir,
     video: path.join(dir, "reel.mp4"),
-    html: pageHtml(c, beats, total, hookScreen, impacts),
+    html: pageHtml(c, beats, total, hookScreen, impacts, win),
     total,
     voices,
     starts: beats.map((b) => b.start),
@@ -610,6 +629,8 @@ export function comboCaption(c: Combo): { caption: string; firstComment: string;
     `${comboCountLabel(c).replace(/^./, (x) => x.toUpperCase())}.`,
     c.steps.slice(0, 3).map((s) => c.cards.reduce((t, x) => t.split(x.name).join(x.shortName), s)).join(" "),
     need.length ? `What you need: ${need.join("; ")}.` : "",
+    // Wie die Combo gewinnt (finisher.ts): Siegkarte, "gewinnt selbst", Lock oder ehrlich "braucht noch einen Payoff"
+    comboWinCaption(c),
     // Konterspiel (counterplay.ts): die 1-2 besten Antworten
     (() => {
       const stop = comboCounterplayCaption(c, 2);

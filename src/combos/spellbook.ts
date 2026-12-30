@@ -586,7 +586,7 @@ export function scryfallToComboCard(name: string, c: any): ComboCard {
 }
 
 /** Kartendaten (Bild, Oracle) gesammelt in EINER Scryfall-Anfrage */
-async function loadCards(names: string[]): Promise<ComboCard[]> {
+export async function loadComboCards(names: string[]): Promise<ComboCard[]> {
   const r: any = await scryfall("https://api.scryfall.com/cards/collection", {
     method: "POST",
     // Scryfall findet "Revival // Revenge" nicht ueber den vollen Namen, nur ueber die Vorderseite
@@ -611,7 +611,7 @@ export async function fetchCombo(idOrUrl: string): Promise<Combo> {
     console.warn(`[combo] ${id} aus dem lokalen Vorrat`);
   }
   const names: string[] = (v.uses ?? []).map((u: any) => u.card?.name).filter(Boolean);
-  return toCombo(v, await loadCards(names));
+  return toCombo(v, await loadComboCards(names));
 }
 
 // --- automatische Auswahl ---
@@ -677,10 +677,10 @@ export async function pickCombo(maxPriceEur: number): Promise<Combo> {
         continue;
       }
       used.add(names);
-      return toCombo(v, await loadCards((v.uses ?? []).map((u: any) => u.card?.name)));
+      return toCombo(v, await loadComboCards((v.uses ?? []).map((u: any) => u.card?.name)));
     }
     if (withTemplate) {
-      return toCombo(withTemplate, await loadCards((withTemplate.uses ?? []).map((u: any) => u.card?.name)));
+      return toCombo(withTemplate, await loadComboCards((withTemplate.uses ?? []).map((u: any) => u.card?.name)));
     }
   }
   throw new Error("Keine passende neue Combo gefunden");
