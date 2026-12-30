@@ -240,6 +240,42 @@ Läuft ohne GPU (Puppeteer + ffmpeg wie die anderen Reels), Rendern ~100 s für 
 - [ ] Test: in den Optionen Combo-Reel-Stil „Tisch" wählen, ein Combo-Reel erzeugen, Log zeigt
   `[table] combo …: NN s, Mund: rhubarb` (bei `amplitude` fehlt Rhubarb). Stil danach zurückstellen, Entwurf ablehnen
 
+## 8f. Neu: Zwei verschiedene Stimmen im Tisch-Reel (Rückmeldung: „beide klingen gleich")
+
+Ursachen, die zu einer einzigen Stimme führten: (a) die voices-Datei auf dem Server enthält nur eine
+Stimme oder eine alte Version ohne `af_heart` (Kokoro brach dann ab und das Reel fiel auf die Einzelstimme
+zurück), (b) altes `scripts/kokoro_tts.py` ohne Unterstützung für zwei Stimmen, (c) Kokoro scheitert ganz
+und Piper (eine Stimme) springt ein. Jetzt: das Skript liest die Stimmen in der Datei (`get_voices`),
+ersetzt fehlende durch eine andere vorhandene (möglichst anderes Geschlecht) und meldet die benutzten.
+Bleibt es bei einer Stimme, wird eine Figur per ffmpeg heller/schneller (bzw. tiefer) gemacht.
+Log je Tisch-Reel: `[table] Stimmen: engine=kokoro A=af_heart B=am_michael`.
+
+- [ ] Code aktualisieren (inkl. `scripts/kokoro_tts.py`), dann prüfen:
+  ```
+  cd /opt/mtg-insta-tool
+  npm run tts-check            # oder ohne ts-node: npm run build && node dist/ttsCheck.js
+  npm run tts-check -- --synth # zusätzlich je Figur eine Probeaufnahme (Pfade werden ausgegeben)
+  ```
+  Erwartet: `enthalten (54): af_alloy, af_aoede, … am_michael, …` und `Tisch-Reel: zwei Kokoro-Stimmen: A=af_heart, B=am_michael`.
+  Dasselbe als JSON in der App: `GET /api/settings/tts` (eingeloggt).
+- [ ] Steht dort nur eine Stimme / `af_heart` fehlt: **vollständige** Stimmen-Datei holen (`voices-v1.0.bin`,
+  ~28 MB, enthält alle 54 Stimmen von Kokoro v1.0; Release `model-files-v1.0` von thewh1teagle/kokoro-onnx).
+  **Vorher Leon fragen** (Download ~28 MB):
+  ```
+  cd /opt/kokoro
+  ls -l voices*.bin                       # alte/kleine Datei? (ältere Versionen haben weniger Stimmen, z. T. ohne af_heart)
+  curl -L -o voices-v1.0.bin.new https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin
+  ls -l voices-v1.0.bin.new               # ca. 28 MB (28 214 398 Byte); deutlich kleiner = Download kaputt
+  mv voices-v1.0.bin.new voices-v1.0.bin
+  /opt/kokoro/venv/bin/python -c "from kokoro_onnx import Kokoro; k=Kokoro('/opt/kokoro/kokoro-v1.0.int8.onnx','/opt/kokoro/voices-v1.0.bin'); v=k.get_voices(); print(len(v), 'af_heart' in v, 'am_michael' in v)"
+  ```
+  Erwartet: `54 True True`. Das Modell muss zur Datei passen (`kokoro-v1.0.int8.onnx` + `voices-v1.0.bin`, beide aus `model-files-v1.0`).
+  `.env`: `KOKORO_VOICES=/opt/kokoro/voices-v1.0.bin` (Standardpfad). Ältere kokoro-onnx ohne `get_voices`: `/opt/kokoro/venv/bin/pip install -U kokoro-onnx`
+- [ ] Neustart, `npm run tts-check` erneut, dann ein Tisch-Reel erzeugen und im Log nach `[table] Stimmen:` schauen.
+  Eine Warnung `… per ffmpeg verschoben` heißt: es gibt weiterhin nur eine Stimme (dann klingt A heller, aber nicht wie eine echte zweite Person)
+- [ ] Optional: Bewegungsunschärfe für Detail-/Tisch-Reels `REEL_MOTION_BLUR=2` in der `.env` (rendert 60 Bilder/s und mischt je zwei,
+  Renderzeit etwa ×2,2: 191 s statt 85 s für ein 36-s-Tisch-Reel auf dem Laptop). Standard aus; die Ruckler selbst sind auch ohne behoben
+
 ## 9. Nach dem Test an Leon zurückmelden
 
 - Was läuft, was nicht (mit Logzeilen, ohne Secrets)

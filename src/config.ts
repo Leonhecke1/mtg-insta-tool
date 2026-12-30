@@ -75,7 +75,7 @@ export const config = {
   // Leer/fehlt = Mund folgt der Lautstaerke der Sprachspur
   rhubarbBin: optional("RHUBARB_BIN", ""),
   // Bewegungsunschaerfe fuer Detail-/Tisch-Reels: 2 = mit 60 Bildern/s rendern und je zwei Bilder zu
-  // einem 30-fps-Bild mischen (weichere schnelle Bewegungen, etwa doppelte Renderzeit). 1 = aus.
+  // einem 30-fps-Bild mischen (weichere schnelle Bewegungen, Renderzeit etwa x2,2). 1 = aus.
   reelMotionBlur: Math.max(1, Math.min(2, parseInt(optional("REEL_MOTION_BLUR", "1"), 10) || 1)),
 
   // --- VoiceStudio (github.com/debpalash/VoiceStudio, lokal per Docker) ---
